@@ -1558,6 +1558,65 @@ function getCommitteeKpis(username) {
 }
 
 
+// Dashboard cards describe the latest assignment batch only. Historical and
+// overall workload summaries intentionally continue using getCommitteeKpis.
+function getCommitteeCardBatch(username) {
+    const assignments = getActiveAssignmentsForCommittee(username);
+    if (!assignments.length) return [];
+    const latest = assignments.reduce((best, assignment) => {
+        return getAssignmentEventTime(assignment.assignedAt) >=
+            getAssignmentEventTime(best.assignedAt) ? assignment : best;
+    });
+    return assignments.filter(assignment => latest.assignmentBatchId
+        ? assignment.assignmentBatchId === latest.assignmentBatchId
+        : !assignment.assignmentBatchId &&
+            String(assignment.assignedAt || "") === String(latest.assignedAt || ""));
+}
+
+function visitBelongsToCommitteeCardAssignment(visit, assignment) {
+    if (!visit || !assignment) return false;
+    if (visit.committeeUsername &&
+        String(visit.committeeUsername) !== String(assignment.committeeUsername)) return false;
+    if (visit.assignmentId) {
+        return Boolean(assignment.id) && String(visit.assignmentId) === String(assignment.id);
+    }
+    // Legacy visits without an assignment ID need both ownership and a known
+    // timestamp within the assignment period; unknown dates cannot earn credit.
+    if (String(visit.committeeUsername || "") !== String(assignment.committeeUsername)) return false;
+    if (visit.visitCycleId && assignment.visitCycleId &&
+        String(visit.visitCycleId) !== String(assignment.visitCycleId)) return false;
+    const assignedAt = getAssignmentEventTime(assignment.assignedAt);
+    const visitedAt = getAssignmentEventTime(visit.createdAt || visit.date);
+    const archivedAt = getAssignmentEventTime(assignment.archivedAt);
+    return assignedAt > 0 && visitedAt >= assignedAt &&
+        (!archivedAt || visitedAt <= archivedAt);
+}
+
+function getCommitteeCardKpis(username) {
+    const batch = getCommitteeCardBatch(username);
+    const completed = new Set();
+    const violating = new Set();
+    const assigned = new Set();
+    batch.forEach(assignment => {
+        const license = String(assignment.facilityLicense);
+        assigned.add(license);
+        const status = typeof getFacilityStatus === "function"
+            ? getFacilityStatus(license) : null;
+        const visits = status && Array.isArray(status.visits) ? status.visits : [];
+        const matching = visits.filter(visit => visitBelongsToCommitteeCardAssignment(visit, assignment));
+        if (assignment.status === "completed" || matching.some(visitIndicatesCompletion)) completed.add(license);
+        if (matching.some(visit => visitIndicatesCompletion(visit) && visitIndicatesViolation(visit))) violating.add(license);
+    });
+    return {
+        assignedCount: assigned.size,
+        completedCount: completed.size,
+        remainingCount: assigned.size - completed.size,
+        violatingFacilityCount: violating.size,
+        completionRate: assigned.size ? Math.round(completed.size / assigned.size * 100) : 0
+    };
+}
+
+
 function getCompletionRateClass(completionRate) {
 
     if (completionRate >= 80) return "success";
@@ -2852,7 +2911,7 @@ function renderCommitteeAssignmentCards() {
 
     container.innerHTML = getCommitteeUsers().map(committee => {
 
-        const kpis = getCommitteeKpis(committee.username);
+        const kpis = getCommitteeCardKpis(committee.username);
         const progressClass = getCompletionRateClass(kpis.completionRate);
 
         return `
@@ -2868,6 +2927,7 @@ function renderCommitteeAssignmentCards() {
                         <div>
                             <h6>${escapeHtml(committee.committeeName)}</h6>
                             <small>${escapeHtml(committee.username)}</small>
+                            <small class="d-block">إحصائيات آخر دفعة إسناد</small>
                         </div>
                     </div>
                     <span class="badge ${committee.active ? "text-bg-success" : "text-bg-secondary"}">
