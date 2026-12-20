@@ -521,3 +521,132 @@ test("new bulk assignments share a persisted batch id", async () => {
     );
 
 });
+
+// Card-only latest-batch reporting must never reset stored visits or overall KPIs.
+test("committee card shows 10/4/6/1 and resets on new assignment while history remains", async () => {
+    const assignments = {};
+    const statuses = {};
+    for (let i = 1; i <= 10; i++) {
+        assignments[i] = createAssignment(i, { assignmentBatchId: "batch-current" });
+        statuses[i] = { visits: [{
+            id: `old-${i}`, assignmentId: `old-assignment-${i}`,
+            committeeUsername: "committee4", date: "2026-07-01",
+            result: "violation", violation: true, visitStatus: "visited"
+        }] };
+    }
+    const { context, supabase, debug } = await createKpiRuntime(assignments, statuses);
+    assert.deepEqual({ ...context.getCommitteeCardKpis("committee4") }, {
+        priorRemainingCount: 0, assignedCount: 10, completedCount: 0, remainingCount: 10,
+        violatingFacilityCount: 0, completionRate: 0
+    });
+    for (let i = 1; i <= 4; i++) statuses[i].visits.push({
+        id: `new-${i}`, assignmentId: `assignment-${i}`, committeeUsername: "committee4",
+        date: "2026-07-21", result: i === 1 ? "violation" : "no_violation",
+        violation: i === 1, visitStatus: "visited"
+    });
+    const before = JSON.stringify(statuses);
+    const generalBefore = { ...context.getCommitteeKpis("committee4") };
+    assert.deepEqual({ ...context.getCommitteeCardKpis("committee4") }, {
+        priorRemainingCount: 0, assignedCount: 10, completedCount: 4, remainingCount: 6,
+        violatingFacilityCount: 1, completionRate: 40
+    });
+    assert.deepEqual({ ...context.getCommitteeKpis("committee4") }, generalBefore);
+    const row = supabase.rows.get("facilityAssignments");
+    row.value[11] = createAssignment(11, {
+        assignmentBatchId: "batch-next", assignedAt: "2026-07-22T08:00:00Z"
+    });
+    row.updated_at = "2026-07-22T09:00:00Z";
+    await debug.refresh();
+    await context.initializeUserState();
+    assert.deepEqual({ ...context.getCommitteeCardKpis("committee4") }, {
+        priorRemainingCount: 6, assignedCount: 1, completedCount: 0, remainingCount: 1,
+        violatingFacilityCount: 0, completionRate: 0
+    });
+    assert.equal(JSON.stringify(statuses), before);
+    assert.equal(context.getCommitteeKpis("committee4").violatingFacilityCount, 10);
+});
+
+test("completed batch stays visible on card until next assignment and historical-only cards are zero", async () => {
+    const { context } = await createKpiRuntime({
+        "100": createAssignment("100", { status: "completed", assignmentBatchId: "done" })
+    }, { "100": { visits: [{ id: "v", assignmentId: "assignment-100", committeeUsername: "committee4",
+        date: "2026-07-21", visitStatus: "visited", result: "violation", violation: true }] } });
+    assert.deepEqual({ ...context.getCommitteeCardKpis("committee4") }, {
+        priorRemainingCount: 0, assignedCount: 1, completedCount: 1, remainingCount: 0, violatingFacilityCount: 1, completionRate: 100
+    });
+    assert.deepEqual({ ...context.getCommitteeCardKpis("unused") }, {
+        priorRemainingCount: 0, assignedCount: 0, completedCount: 0, remainingCount: 0, violatingFacilityCount: 0, completionRate: 0
+    });
+});
+
+test("card rejects wrong assignment, another committee, partial visits and unmatched legacy visits", async () => {
+    const assignment = createAssignment("100");
+    const visits = [
+        { assignmentId: "older", committeeUsername: "committee4", date: "2026-07-21", visitStatus: "visited", violation: true },
+        { assignmentId: assignment.id, committeeUsername: "other", date: "2026-07-21", visitStatus: "visited", violation: true },
+        { committeeUsername: "committee4", date: "2026-07-19", visitStatus: "visited", violation: true },
+        { committeeUsername: "committee4", visitStatus: "visited", violation: true },
+        { assignmentId: assignment.id, committeeUsername: "committee4", date: "2026-07-21", visitStatus: "partial", result: "incomplete" }
+    ];
+    const { context } = await createKpiRuntime({ "100": assignment }, { "100": { visits } });
+    assert.equal(context.getCommitteeCardKpis("committee4").violatingFacilityCount, 0);
+    assert.equal(context.getCommitteeCardKpis("committee4").completedCount, 0);
+    visits.push({ committeeUsername: "committee4", date: "2026-07-21", visitStatus: "visited", violation: true });
+    assert.equal(context.getCommitteeCardKpis("committee4").violatingFacilityCount, 0);
+    visits.push({ ...visits[visits.length - 1], assignmentId: assignment.id });
+    visits.push({ ...visits[visits.length - 1] });
+    assert.equal(context.getCommitteeCardKpis("committee4").violatingFacilityCount, 1);
+});
+
+test("legacy card batches group equal assignment timestamps without rewriting assignments", async () => {
+    const assignments = {
+        "100": createAssignment("100"), "101": createAssignment("101"),
+        "102": createAssignment("102", { assignedAt: "2026-07-19T08:00:00Z" })
+    };
+    const { context } = await createKpiRuntime(assignments);
+    assert.equal(context.getCommitteeCardKpis("committee4").assignedCount, 2);
+});
+
+test("card keeps all 17 assignments reachable after a separate single assignment", async () => {
+    const assignments = {};
+    const statuses = {};
+    for (let i = 1; i <= 17; i++) {
+        assignments[i] = createAssignment(i, {
+            assignmentBatchId: i === 17 ? "latest" : "previous",
+            assignedAt: i === 17 ? "2026-07-22T08:00:00Z" : "2026-07-20T08:00:00Z"
+        });
+        statuses[i] = { visits: [] };
+    }
+    const { context, supabase } = await createKpiRuntime(assignments, statuses);
+    const snapshot = JSON.stringify([...supabase.rows]);
+    const before = JSON.stringify(context.getCommitteeKpis("committee4"));
+    let click, opened;
+    const card = {
+        dataset: { committeeUsername: "committee4" },
+        addEventListener(type, fn) { if (type === "click") click = fn; }
+    };
+    const container = { querySelectorAll: () => [card] };
+    context.document.getElementById = () => container;
+    context.showCommitteeFacilityList = (_, rows) => { opened = rows; };
+    context.renderCommitteeAssignmentCards();
+    assert.match(container.innerHTML, /المسندة<\/small><strong>1<\/strong>/);
+    assert.match(container.innerHTML, /دفعات سابقة: <strong>16</);
+    assert.match(container.innerHTML, /إجمالي المتبقي: <strong>17</);
+    click();
+    assert.deepEqual(Array.from(opened, row => row.license).sort(), Object.keys(assignments).sort());
+    assert.equal(JSON.stringify(context.getCommitteeKpis("committee4")), before);
+    assert.equal(JSON.stringify([...supabase.rows]), snapshot);
+});
+
+test("cancelled batches and later edits do not displace a completed smart batch", async () => {
+    const { context } = await createKpiRuntime({
+        1: createAssignment(1, { smartBatchId: "A", status: "completed" }),
+        2: createAssignment(2, { smartBatchId: "A", status: "completed", assignedAt: "2026-07-20T08:00:01Z" }),
+        3: createAssignment(3, { status: "cancelled", assignedAt: "2026-07-22T08:00:00Z" }),
+        4: createAssignment(4, { assignedAt: "2026-07-19T08:00:00Z", updatedAt: "2026-07-23T08:00:00Z" })
+    });
+    assert.deepEqual({ ...context.getCommitteeCardKpis("committee4") }, {
+        assignedCount: 2, completedCount: 2, remainingCount: 0, completionRate: 100,
+        violatingFacilityCount: 0, priorRemainingCount: 1
+    });
+});

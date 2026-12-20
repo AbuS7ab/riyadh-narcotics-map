@@ -1,5 +1,12 @@
 # Changelog
 
+## [v0.14.19] - 2026-12-20
+
+- Scope committee dashboard cards to the latest assignment batch, including violations linked to its visits.
+- Keep a completed batch visible until a new assignment batch begins.
+- Preserve historical visits, overall statistics, and existing committee workload/detail views.
+- Show older open assignments separately and keep the full workload accessible on click.
+
 ## [v0.14.17] - 2026-10-04
 
 - Added Admin bulk correction of selected violating visits with a shared reason and date.

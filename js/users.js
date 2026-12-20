@@ -1558,6 +1558,60 @@ function getCommitteeKpis(username) {
 }
 
 
+// Dashboard cards describe the latest assignment batch only. Historical and
+// overall workload summaries intentionally continue using getCommitteeKpis.
+function getCommitteeCardBatch(username) {
+    const assignments = getActiveAssignmentsForCommittee(username);
+    if (!assignments.length) return [];
+    const latest = assignments.reduce((best, assignment) => {
+        return getAssignmentEventTime(assignment.assignedAt) >=
+            getAssignmentEventTime(best.assignedAt) ? assignment : best;
+    });
+    const batchId = row => row.assignmentBatchId || row.smartBatchId;
+    return assignments.filter(row => batchId(latest)
+        ? batchId(row) === batchId(latest)
+        : !batchId(row) && String(row.assignedAt || "") === String(latest.assignedAt || ""));
+}
+
+function getCardCompletedVisits(assignment) {
+    const status = getFacilityStatus(assignment.facilityLicense);
+    const visits = status && Array.isArray(status.visits) ? status.visits : [];
+    return visits.filter(visit => {
+        if (!visit || visit.result === "incomplete" || visit.visitStatus === "partial") return false;
+        if (visit.committeeUsername && visit.committeeUsername !== assignment.committeeUsername) return false;
+        // A date or license alone cannot distinguish repeat visits to the same facility.
+        return assignment.id && visit.assignmentId &&
+            String(assignment.id) === String(visit.assignmentId) && visitIndicatesCompletion(visit);
+    });
+}
+
+function getCommitteeCardKpis(username) {
+    const batch = getCommitteeCardBatch(username);
+    const completed = new Set();
+    const violating = new Set();
+    const assigned = new Set();
+    batch.forEach(assignment => {
+        const license = String(assignment.facilityLicense);
+        assigned.add(license);
+        const visits = getCardCompletedVisits(assignment);
+        if (assignment.status === "completed" || visits.length) completed.add(license);
+        if (visits.some(visitIndicatesViolation)) violating.add(license);
+    });
+    // Count only live, outstanding work outside the batch, never archived rows.
+    const batchRows = new Set(batch);
+    const priorRemainingCount = getOpenAssignmentsForCommittee(username)
+        .filter(row => !batchRows.has(row) && !getCardCompletedVisits(row).length).length;
+    return {
+        priorRemainingCount,
+        assignedCount: assigned.size,
+        completedCount: completed.size,
+        remainingCount: assigned.size - completed.size,
+        violatingFacilityCount: violating.size,
+        completionRate: assigned.size ? Math.round(completed.size / assigned.size * 100) : 0
+    };
+}
+
+
 function getCompletionRateClass(completionRate) {
 
     if (completionRate >= 80) return "success";
@@ -2852,7 +2906,7 @@ function renderCommitteeAssignmentCards() {
 
     container.innerHTML = getCommitteeUsers().map(committee => {
 
-        const kpis = getCommitteeKpis(committee.username);
+        const kpis = getCommitteeCardKpis(committee.username);
         const progressClass = getCompletionRateClass(kpis.completionRate);
 
         return `
@@ -2868,6 +2922,7 @@ function renderCommitteeAssignmentCards() {
                         <div>
                             <h6>${escapeHtml(committee.committeeName)}</h6>
                             <small>${escapeHtml(committee.username)}</small>
+                            <small class="d-block">إحصائيات آخر دفعة إسناد</small>
                         </div>
                     </div>
                     <span class="badge ${committee.active ? "text-bg-success" : "text-bg-secondary"}">
@@ -2880,6 +2935,11 @@ function renderCommitteeAssignmentCards() {
                     <span class="is-remaining"><small>المتبقي</small><strong>${kpis.remainingCount}</strong></span>
                     <span class="is-violation"><small>المخالفات</small><strong>${kpis.violatingFacilityCount}</strong></span>
                 </div>
+                ${kpis.priorRemainingCount ? `
+                    <small class="d-block mt-2 text-muted">
+                        متبقٍ من دفعات سابقة: <strong>${kpis.priorRemainingCount}</strong>
+                        · إجمالي المتبقي: <strong>${kpis.priorRemainingCount + kpis.remainingCount}</strong>
+                    </small>` : ""}
                 <div class="committee-card-progress-row">
                     <span>نسبة الإنجاز</span>
                     <strong>${kpis.completionRate}%</strong>
