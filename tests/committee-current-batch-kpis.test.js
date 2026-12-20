@@ -53,7 +53,7 @@ function createAssignment(license, overrides = {}) {
 }
 
 
-async function createKpiRuntime(assignments, facilityStatuses = {}) {
+async function createKpiRuntime(assignments, facilityStatuses = {}, history = {}) {
 
     const rows = createInitialRows({
         users: {
@@ -62,7 +62,8 @@ async function createKpiRuntime(assignments, facilityStatuses = {}) {
                 committee4: createCommittee()
             }
         },
-        facilityAssignments: { value: assignments }
+        facilityAssignments: { value: assignments },
+        facilityAssignmentHistory: { value: history }
     });
     const runtime = await createCloudRuntime(rows, {
         localStorage: { currentUser: "admin" }
@@ -522,8 +523,8 @@ test("new bulk assignments share a persisted batch id", async () => {
 
 });
 
-// Card-only latest-batch reporting must never reset stored visits or overall KPIs.
-test("committee card shows 10/4/6/1 and resets on new assignment while history remains", async () => {
+// Card-only workload reporting must never reset stored visits or overall KPIs.
+test("committee card merges 10 + 5, retains 15 completed, then resets on 8 with history intact", async () => {
     const assignments = {};
     const statuses = {};
     for (let i = 1; i <= 10; i++) {
@@ -536,7 +537,7 @@ test("committee card shows 10/4/6/1 and resets on new assignment while history r
     }
     const { context, supabase, debug } = await createKpiRuntime(assignments, statuses);
     assert.deepEqual({ ...context.getCommitteeCardKpis("committee4") }, {
-        priorRemainingCount: 0, assignedCount: 10, completedCount: 0, remainingCount: 10,
+        assignedCount: 10, completedCount: 0, remainingCount: 10,
         violatingFacilityCount: 0, completionRate: 0
     });
     for (let i = 1; i <= 4; i++) statuses[i].visits.push({
@@ -547,22 +548,46 @@ test("committee card shows 10/4/6/1 and resets on new assignment while history r
     const before = JSON.stringify(statuses);
     const generalBefore = { ...context.getCommitteeKpis("committee4") };
     assert.deepEqual({ ...context.getCommitteeCardKpis("committee4") }, {
-        priorRemainingCount: 0, assignedCount: 10, completedCount: 4, remainingCount: 6,
+        assignedCount: 10, completedCount: 4, remainingCount: 6,
         violatingFacilityCount: 1, completionRate: 40
     });
     assert.deepEqual({ ...context.getCommitteeKpis("committee4") }, generalBefore);
     const row = supabase.rows.get("facilityAssignments");
-    row.value[11] = createAssignment(11, {
-        assignmentBatchId: "batch-next", assignedAt: "2026-07-22T08:00:00Z"
-    });
-    row.updated_at = "2026-07-22T09:00:00Z";
-    await debug.refresh();
-    await context.initializeUserState();
+    async function addBatch(first, last, day) {
+        for (let i = first; i <= last; i++) {
+            row.value[i] = createAssignment(i, {
+                assignmentBatchId: `batch-${day}`, assignedAt: `2026-07-${day}T08:00:00Z`
+            });
+        }
+        row.updated_at = `2026-07-${day}T09:00:00Z`;
+        await debug.refresh();
+        await context.initializeUserState();
+    }
+    await addBatch(11, 15, 22);
     assert.deepEqual({ ...context.getCommitteeCardKpis("committee4") }, {
-        priorRemainingCount: 6, assignedCount: 1, completedCount: 0, remainingCount: 1,
-        violatingFacilityCount: 0, completionRate: 0
+        assignedCount: 15, completedCount: 4, remainingCount: 11,
+        violatingFacilityCount: 1, completionRate: 27
     });
     assert.equal(JSON.stringify(statuses), before);
+    for (let i = 5; i <= 15; i++) {
+        statuses[i] ??= { visits: [] };
+        statuses[i].visits.push({
+            assignmentId: `assignment-${i}`, committeeUsername: "committee4",
+            createdAt: "2026-07-23T12:00:00Z", result: "no_violation"
+        });
+    }
+    const history = JSON.stringify(statuses);
+    await context.initializeUserState();
+    assert.deepEqual({ ...context.getCommitteeCardKpis("committee4") }, {
+        assignedCount: 15, completedCount: 15, remainingCount: 0,
+        violatingFacilityCount: 1, completionRate: 100
+    });
+    await addBatch(16, 23, 24);
+    assert.deepEqual({ ...context.getCommitteeCardKpis("committee4") }, {
+        assignedCount: 8, completedCount: 0, remainingCount: 8,
+        violatingFacilityCount: 0, completionRate: 0
+    });
+    assert.equal(JSON.stringify(statuses), history);
     assert.equal(context.getCommitteeKpis("committee4").violatingFacilityCount, 10);
 });
 
@@ -572,10 +597,10 @@ test("completed batch stays visible on card until next assignment and historical
     }, { "100": { visits: [{ id: "v", assignmentId: "assignment-100", committeeUsername: "committee4",
         date: "2026-07-21", visitStatus: "visited", result: "violation", violation: true }] } });
     assert.deepEqual({ ...context.getCommitteeCardKpis("committee4") }, {
-        priorRemainingCount: 0, assignedCount: 1, completedCount: 1, remainingCount: 0, violatingFacilityCount: 1, completionRate: 100
+        assignedCount: 1, completedCount: 1, remainingCount: 0, violatingFacilityCount: 1, completionRate: 100
     });
     assert.deepEqual({ ...context.getCommitteeCardKpis("unused") }, {
-        priorRemainingCount: 0, assignedCount: 0, completedCount: 0, remainingCount: 0, violatingFacilityCount: 0, completionRate: 0
+        assignedCount: 0, completedCount: 0, remainingCount: 0, violatingFacilityCount: 0, completionRate: 0
     });
 });
 
@@ -598,13 +623,13 @@ test("card rejects wrong assignment, another committee, partial visits and unmat
     assert.equal(context.getCommitteeCardKpis("committee4").violatingFacilityCount, 1);
 });
 
-test("legacy card batches group equal assignment timestamps without rewriting assignments", async () => {
+test("legacy open assignments stay together across different dates", async () => {
     const assignments = {
         "100": createAssignment("100"), "101": createAssignment("101"),
         "102": createAssignment("102", { assignedAt: "2026-07-19T08:00:00Z" })
     };
     const { context } = await createKpiRuntime(assignments);
-    assert.equal(context.getCommitteeCardKpis("committee4").assignedCount, 2);
+    assert.equal(context.getCommitteeCardKpis("committee4").assignedCount, 3);
 });
 
 test("card keeps all 17 assignments reachable after a separate single assignment", async () => {
@@ -629,16 +654,16 @@ test("card keeps all 17 assignments reachable after a separate single assignment
     context.document.getElementById = () => container;
     context.showCommitteeFacilityList = (_, rows) => { opened = rows; };
     context.renderCommitteeAssignmentCards();
-    assert.match(container.innerHTML, /المسندة<\/small><strong>1<\/strong>/);
-    assert.match(container.innerHTML, /دفعات سابقة: <strong>16</);
-    assert.match(container.innerHTML, /إجمالي المتبقي: <strong>17</);
+    assert.match(container.innerHTML, /المسندة<\/small><strong>17<\/strong>/);
+    assert.match(container.innerHTML, /المتبقي<\/small><strong>17<\/strong>/);
+    assert.doesNotMatch(container.innerHTML, /دفعات سابقة|إجمالي المتبقي|آخر دفعة/);
     click();
     assert.deepEqual(Array.from(opened, row => row.license).sort(), Object.keys(assignments).sort());
     assert.equal(JSON.stringify(context.getCommitteeKpis("committee4")), before);
     assert.equal(JSON.stringify([...supabase.rows]), snapshot);
 });
 
-test("cancelled batches and later edits do not displace a completed smart batch", async () => {
+test("completed smart additions still belong to the open workload; cancelled rows excluded", async () => {
     const { context } = await createKpiRuntime({
         1: createAssignment(1, { smartBatchId: "A", status: "completed" }),
         2: createAssignment(2, { smartBatchId: "A", status: "completed", assignedAt: "2026-07-20T08:00:01Z" }),
@@ -646,7 +671,42 @@ test("cancelled batches and later edits do not displace a completed smart batch"
         4: createAssignment(4, { assignedAt: "2026-07-19T08:00:00Z", updatedAt: "2026-07-23T08:00:00Z" })
     });
     assert.deepEqual({ ...context.getCommitteeCardKpis("committee4") }, {
-        assignedCount: 2, completedCount: 2, remainingCount: 0, completionRate: 100,
-        violatingFacilityCount: 0, priorRemainingCount: 1
+        assignedCount: 3, completedCount: 2, remainingCount: 1, completionRate: 67,
+        violatingFacilityCount: 0
+    });
+});
+
+test("same-day reassignment cannot inherit an archived violation while other work is open", async () => {
+    const { context, supabase } = await createKpiRuntime({
+        1: createAssignment(1, { id: "replacement", assignedAt: "2026-07-20T12:00:00Z" }),
+        2: createAssignment(2, { status: "in_progress" })
+    }, {
+        1: { visits: [{ assignmentId: "original", committeeUsername: "committee4",
+            result: "violation", createdAt: "2026-07-20T10:00:00Z" }] }
+    }, {
+        original: createAssignment(1, { id: "original", status: "completed",
+            archivedAt: "2026-07-20T12:00:00Z" })
+    });
+    const snapshot = JSON.stringify([...supabase.rows]);
+    assert.deepEqual({ ...context.getCommitteeCardKpis("committee4") }, {
+        assignedCount: 2, completedCount: 0, remainingCount: 2,
+        violatingFacilityCount: 0, completionRate: 0
+    });
+    assert.equal(JSON.stringify([...supabase.rows]), snapshot);
+});
+
+test("overlapping additions remain together after completion even if the first group finished earlier", async () => {
+    const { context } = await createKpiRuntime({
+        1: createAssignment(1),
+        2: createAssignment(2, { assignedAt: "2026-07-20T09:00:00Z" }),
+        3: createAssignment(3, { assignedAt: "2026-07-20T11:00:00Z" })
+    }, {
+        1: { visits: [{ assignmentId: "assignment-1", result: "violation", createdAt: "2026-07-20T10:00:00Z" }] },
+        2: { visits: [{ assignmentId: "assignment-2", result: "no_violation", createdAt: "2026-07-20T12:00:00Z" }] },
+        3: { visits: [{ assignmentId: "assignment-3", result: "no_violation", createdAt: "2026-07-20T13:00:00Z" }] }
+    });
+    assert.deepEqual({ ...context.getCommitteeCardKpis("committee4") }, {
+        assignedCount: 3, completedCount: 3, remainingCount: 0,
+        violatingFacilityCount: 1, completionRate: 100
     });
 });

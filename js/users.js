@@ -1558,21 +1558,6 @@ function getCommitteeKpis(username) {
 }
 
 
-// Dashboard cards describe the latest assignment batch only. Historical and
-// overall workload summaries intentionally continue using getCommitteeKpis.
-function getCommitteeCardBatch(username) {
-    const assignments = getActiveAssignmentsForCommittee(username);
-    if (!assignments.length) return [];
-    const latest = assignments.reduce((best, assignment) => {
-        return getAssignmentEventTime(assignment.assignedAt) >=
-            getAssignmentEventTime(best.assignedAt) ? assignment : best;
-    });
-    const batchId = row => row.assignmentBatchId || row.smartBatchId;
-    return assignments.filter(row => batchId(latest)
-        ? batchId(row) === batchId(latest)
-        : !batchId(row) && String(row.assignedAt || "") === String(latest.assignedAt || ""));
-}
-
 function getCardCompletedVisits(assignment) {
     const status = getFacilityStatus(assignment.facilityLicense);
     const visits = status && Array.isArray(status.visits) ? status.visits : [];
@@ -1585,29 +1570,52 @@ function getCardCompletedVisits(assignment) {
     });
 }
 
+// Card-only projection. Treat each bulk operation as one start, even if its
+// individual rows have slightly different timestamps. Never sort stored rows.
 function getCommitteeCardKpis(username) {
-    const batch = getCommitteeCardBatch(username);
-    const completed = new Set();
-    const violating = new Set();
-    const assigned = new Set();
-    batch.forEach(assignment => {
-        const license = String(assignment.facilityLicense);
-        assigned.add(license);
+    const batches = new Map();
+    for (const assignment of getActiveAssignmentsForCommittee(username)) {
+        const start = getAssignmentEventTime(assignment.assignedAt);
+        const id = assignment.assignmentBatchId || assignment.smartBatchId;
+        const key = id ? `batch:${id}` : `time:${start}`;
+        const batch = batches.get(key) || { start, end: 0, rows: [] };
         const visits = getCardCompletedVisits(assignment);
-        if (assignment.status === "completed" || visits.length) completed.add(license);
-        if (visits.some(visitIndicatesViolation)) violating.add(license);
-    });
-    // Count only live, outstanding work outside the batch, never archived rows.
-    const batchRows = new Set(batch);
-    const priorRemainingCount = getOpenAssignmentsForCommittee(username)
-        .filter(row => !batchRows.has(row) && !getCardCompletedVisits(row).length).length;
+        const completed = assignment.status === "completed" || visits.length > 0;
+        if (assignment.archivedAt && !completed) continue;
+        const times = visits.map(visit => getAssignmentEventTime(visit.createdAt) ||
+            getAssignmentEventTime(visit.date)).filter(Boolean);
+        const finish = times.length ? Math.min(...times) :
+            getAssignmentEventTime(assignment.completedAt) || start;
+
+        batch.start = Math.min(batch.start, start);
+        batch.end = Math.max(batch.end, completed ? Math.max(start, finish) : Infinity);
+        batch.rows.push({ assignment, completed, visits, start });
+        batches.set(key, batch);
+    }
+
+    // Overlapping intervals form one workload. Keep its result even at 100%;
+    // only a later, non-overlapping assignment starts the next workload.
+    let end = 0;
+    const facilities = new Map();
+    for (const batch of [...batches.values()].sort((a, b) => a.start - b.start)) {
+        if (batch.start > end) facilities.clear();
+        end = Math.max(end, batch.end);
+        for (const row of batch.rows) {
+            const license = String(row.assignment.facilityLicense);
+            const previous = facilities.get(license);
+            // A new assignment for the same license must not inherit completion.
+            if (!previous || row.start >= previous.start) facilities.set(license, row);
+        }
+    }
+
+    const rows = [...facilities.values()];
+    const completedCount = rows.filter(row => row.completed).length;
     return {
-        priorRemainingCount,
-        assignedCount: assigned.size,
-        completedCount: completed.size,
-        remainingCount: assigned.size - completed.size,
-        violatingFacilityCount: violating.size,
-        completionRate: assigned.size ? Math.round(completed.size / assigned.size * 100) : 0
+        assignedCount: rows.length,
+        completedCount,
+        remainingCount: rows.length - completedCount,
+        violatingFacilityCount: rows.filter(row => row.visits.some(visitIndicatesViolation)).length,
+        completionRate: rows.length ? Math.round(completedCount / rows.length * 100) : 0
     };
 }
 
@@ -2922,7 +2930,7 @@ function renderCommitteeAssignmentCards() {
                         <div>
                             <h6>${escapeHtml(committee.committeeName)}</h6>
                             <small>${escapeHtml(committee.username)}</small>
-                            <small class="d-block">إحصائيات آخر دفعة إسناد</small>
+                            <small class="d-block">${kpis.assignedCount && !kpis.remainingCount ? "آخر إسناد مكتمل" : "الإسنادات الحالية"}</small>
                         </div>
                     </div>
                     <span class="badge ${committee.active ? "text-bg-success" : "text-bg-secondary"}">
@@ -2935,11 +2943,6 @@ function renderCommitteeAssignmentCards() {
                     <span class="is-remaining"><small>المتبقي</small><strong>${kpis.remainingCount}</strong></span>
                     <span class="is-violation"><small>المخالفات</small><strong>${kpis.violatingFacilityCount}</strong></span>
                 </div>
-                ${kpis.priorRemainingCount ? `
-                    <small class="d-block mt-2 text-muted">
-                        متبقٍ من دفعات سابقة: <strong>${kpis.priorRemainingCount}</strong>
-                        · إجمالي المتبقي: <strong>${kpis.priorRemainingCount + kpis.remainingCount}</strong>
-                    </small>` : ""}
                 <div class="committee-card-progress-row">
                     <span>نسبة الإنجاز</span>
                     <strong>${kpis.completionRate}%</strong>

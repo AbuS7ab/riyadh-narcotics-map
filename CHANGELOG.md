@@ -1,5 +1,11 @@
 # Changelog
 
+## [v0.14.20] - 2026-12-20
+
+- Combine overlapping assignments on committee cards until all work is complete.
+- Retain the final totals until new work begins and count only linked violations.
+- Remove the separate carryover line without changing stored records or global metrics.
+
 ## [v0.14.19] - 2026-12-20
 
 - Scope committee dashboard cards to the latest assignment batch, including violations linked to its visits.
