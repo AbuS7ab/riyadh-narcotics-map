@@ -1746,8 +1746,31 @@ body.role-committee .main-grid {
 
 .employee-management-section {
     border-top: 1px solid var(--border);
-    margin-top: 8px;
 }
+
+.employee-disclosure > summary.panel-header {
+    cursor: pointer;
+    list-style: none;
+    position: relative;
+    padding-inline-end: 48px;
+}
+
+.employee-disclosure > summary::-webkit-details-marker { display: none; }
+.employee-disclosure > summary:hover { background: #f2faf6; }
+.employee-disclosure > summary:focus-visible { outline: 2px solid var(--primary); outline-offset: -3px; }
+.employee-disclosure > summary::after {
+    content: "";
+    position: absolute;
+    inset-inline-end: 20px;
+    top: 50%;
+    width: 10px;
+    height: 10px;
+    border: solid var(--primary);
+    border-width: 0 2px 2px 0;
+    transform: translateY(-70%) rotate(45deg);
+}
+.employee-disclosure[open] > summary::after { transform: translateY(-30%) rotate(225deg); }
+.employee-disclosure:not([open]) > summary { border-bottom: 0; }
 
 .employee-performance-filters {
     display: grid;

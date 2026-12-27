@@ -14,7 +14,7 @@ var CONFIG = {
 },
 
     app: {
-    version: "v0.14.23"
+    version: "v0.14.24"
 }
 };
 

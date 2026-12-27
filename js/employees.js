@@ -726,6 +726,7 @@ function showEmployeeDetails(employeeId) {
     document.getElementById("exportEmployeeAchievements")
         .addEventListener("click", () => exportEmployeeAchievementRecord(employeeId));
 
+    document.getElementById("performanceDisclosure").open = true;
     detailsPanel.classList.remove("d-none");
     detailsPanel.scrollIntoView({ behavior: "smooth", block: "start" });
 
@@ -1431,6 +1432,11 @@ function initializeEmployeePerformanceDashboard() {
     const panel = document.getElementById("employeePerformancePanel");
 
     if ((!isAdminUser() && !isViewerUser()) || !panel) return;
+
+    const disclosure = document.getElementById("performanceDisclosure");
+    document.querySelector('a[href="#employeePerformancePanel"]')?.addEventListener("click", () => {
+        disclosure.open = true;
+    });
 
     const committeeSelect = document.getElementById("performanceCommittee");
 
