@@ -329,3 +329,32 @@ test("Riyadh New Year starts a clean cycle while preserving the prior dashboard"
     assert.equal(m.visited + m.partial + m.violations,0);
     assert.deepEqual(c.getDashboardCycleMetrics(facilities,old),before);
 });
+
+test("new login selects 2027, manual 2026 survives refresh, and quarter boundaries never mix", () => {
+    const { context: c, elements } = createDashboardPeriodRuntime();
+    const cycles = c.getPeriodicVisitPlan().cycles;
+    cycles[1].status = "completed";
+    cycles.push({ id: "annual", status: "active", startedLocalDate: "2027-01-01",
+        facilityLicenses: ["100", "200"] });
+    c.getFacilityVisits("100").unshift(
+        { date: "2027-04-01", visitCycleId: "annual", result: "no_violation" },
+        { date: "2027-03-31", visitCycleId: "annual", result: "violation", violationTypes: ["مؤسسات","بلدية"], violation: true },
+        { date: "2026-12-31", visitCycleId: "annual", result: "violation", violation: true },
+        { date: "2027-01-01", visitCycleId: "cycle-2", result: "violation", violation: true }
+    );
+    c.initializeDashboardCycleSelectors(facilities);
+    assert.equal(elements.get("dashboardYearSelect").value, "2027");
+    assert.equal(elements.get("dashboardCycleSelect").value, "annual");
+    const annual = c.getSelectedDashboardCycleScope();
+    assert.equal(c.getDashboardCycleMetrics(facilities, annual).visited, 1);
+    assert.equal(c.getDashboardCycleMetrics(facilities, annual).violations, 2);
+    for (const [quarter, count] of [[1,2],[2,0],[3,0],[4,0]]) {
+        const scope = c.setDashboardCycleSelection("2027","annual",quarter);
+        assert.equal(c.getDashboardCycleMetrics(facilities,scope).violations,count);
+        assert.equal(c.getDashboardCycleMetrics(facilities,scope).visited,quarter < 3 ? 1 : 0);
+    }
+    c.setDashboardCycleSelection("2026","cycle-2");
+    c.initializeDashboardCycleSelectors(facilities);
+    assert.equal(elements.get("dashboardYearSelect").value, "2026");
+    assert.equal(c.getDashboardCycleVisits("100").length,1);
+});

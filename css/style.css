@@ -555,7 +555,7 @@ body:not(.role-admin):not(.role-committee) .external-visit-action {
 
 .dashboard-period-selectors {
     display: grid;
-    grid-template-columns: minmax(160px, .75fr) minmax(220px, 1.25fr);
+    grid-template-columns: minmax(160px, .75fr) minmax(190px, 1fr) minmax(135px, .7fr);
     gap: 10px;
 }
 

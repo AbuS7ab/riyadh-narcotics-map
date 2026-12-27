@@ -873,9 +873,9 @@ function renderExternalVisitsWorkspace() {
 }
 
 
-function getExternalVisitStats() {
+function getExternalVisitStats(scope = null) {
 
-    const visits = getExternalVisitList();
+    const visits = getExternalVisitList().filter(visit => !scope || dashboardVisitInPeriod(visit, scope));
 
     return {
         total: visits.length,

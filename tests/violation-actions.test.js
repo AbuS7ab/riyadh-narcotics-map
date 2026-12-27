@@ -651,3 +651,51 @@ test("type counts and follow-up count three violations for one facility and one 
     assert.equal(stats.byType["بلدية"], 1);
     assert.equal(stats.byType["غير مصنفة"], 0);
 });
+
+test("Admin can correct a mistaken violation without destroying referral or assignment history", async () => {
+    const {context: c, supabase} = await createViolationRuntime();
+    await c.addViolationAction("100","violation-1",{
+        type:"referred",effectiveDate:"2026-07-21",transactionNumber:"TX1"
+    });
+    const original = c.getFacilityVisits("100")[0];
+    const version = c.visitEditVersion(original);
+    await c.reviseInspectionResult("100", original.id, version, {
+        result:"no_violation",reason:"خطأ في التسجيل",notes:"تم التحقق",transactionNumber:"TX2"
+    });
+    assert.equal(c.getViolationActionStats().total,0);
+    assert.equal(c.getFacilityStatus("100").violation,false);
+    assert.equal(c.getFacilityStatus("100").visitStatus,"visited");
+    await c.mutateFacilityRecord("100", () => {});
+    const visit = c.getFacilityVisits("100")[0];
+    assert.equal(visit.date,original.date);
+    assert.equal(visit.resultRevisions[0].before.result,"violation");
+    assert.equal(visit.resultRevisions[0].actor,"admin");
+    assert.equal(visit.resultRevisions[0].after.transactionNumber,"TX2");
+    assert.equal(visit.violationActions[0].transactionNumber,"TX1");
+    assert.equal(supabase.writeCount("facilityAssignments"),0);
+    await assert.rejects(c.reviseInspectionResult("100", original.id, version, {
+        result:"violation",violationTypes:["مؤسسات"],reason:"قديم"
+    }),/تغيّر/);
+});
+
+test("Admin revision requires a reason, rejects failed writes and counts updated types on one visit",async () => {
+    const {context:c,supabase} = await createViolationRuntime();
+    const visit = c.getFacilityVisits("100")[0];
+    const edit = input => c.reviseInspectionResult("100",visit.id,c.visitEditVersion(visit),input);
+    const input = {result:"violation",violationTypes:["مؤسسات","مزاولين"],reason:"تصحيح التصنيف"};
+    await assert.rejects(edit({...input,reason:"  "}));
+    supabase.failNextWrite("facilityStatus");
+    await assert.rejects(edit(input), /simulated cloud failure/);
+    assert.equal(c.getViolationActionStats().total,1);
+    await edit(input);
+    assert.equal(c.getViolationActionStats().total,2);
+    assert.equal(c.getFacilityVisits("100").length,1);
+});
+test("Viewer and committee cannot revise an inspection", async () => {
+    for (const role of ["viewer","committee"]) {
+        const {context:c,supabase} = await createViolationRuntime(role);
+        await assert.rejects(c.reviseInspectionResult("100","violation-1",
+            c.visitEditVersion(c.getFacilityVisits("100")[0]),{result:"no_violation",reason:"خطأ"}));
+        assert.equal(supabase.writeCount("facilityStatus"),0);
+    }
+});

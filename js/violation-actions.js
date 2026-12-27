@@ -641,7 +641,9 @@ function getViolationActionActorLabel(action) {
 
 function renderViolationActionTimeline(visit, facilityLicense = "") {
 
-    if (!canViewViolationActions() || !visitIndicatesViolation(visit)) return "";
+    if (!canViewViolationActions()) return "";
+    const archived = !visitIndicatesViolation(visit);
+    if (archived && (!visit.resultRevisions?.length || !getViolationActions(visit).length)) return "";
 
     const display = getViolationActionStateDisplay(visit);
     const actions = getViolationActions(visit);
@@ -653,7 +655,7 @@ function renderViolationActionTimeline(visit, facilityLicense = "") {
                 <strong>إجراء المخالفة</strong>
                 <span class="badge bg-${display.badge}">
                     <i class="fa-solid ${display.icon}"></i>
-                    ${display.label}
+                    ${archived ? "إجراءات سابقة قبل التصحيح" : display.label}
                 </span>
             </div>
             ${actions.length > 0 ? `
@@ -687,7 +689,7 @@ function renderViolationActionTimeline(visit, facilityLicense = "") {
                     لم يُسجل إجراء إداري على المخالفة حتى الآن.
                 </p>
             `}
-            ${typeof isAdminUser === "function" && isAdminUser() ? `
+            ${!archived && typeof isAdminUser === "function" && isAdminUser() ? `
                 <button type="button"
                         class="btn btn-outline-primary btn-sm violation-action-button"
                         data-facility-license="${escapeHtml(

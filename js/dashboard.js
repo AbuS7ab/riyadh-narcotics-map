@@ -164,6 +164,8 @@ function updateDashboardFilterState() {
 const dashboardBaselineCyclePrefix = "baseline:";
 let selectedDashboardYear = "";
 let selectedDashboardCycleId = "";
+let dashboardQuarter = "";
+let lastDashboardActiveId = null;
 let dashboardPeriodFacilities = [];
 
 
@@ -265,6 +267,7 @@ function getSelectedDashboardCycleScope() {
         return {
             type: "baseline",
             year: selectedDashboardYear,
+            quarter: dashboardQuarter,
             id: selectedDashboardCycleId,
             cycle: null
         };
@@ -283,6 +286,7 @@ function getSelectedDashboardCycleScope() {
         ? {
             type: "cycle",
             year: selectedDashboardYear,
+            quarter: dashboardQuarter,
             id: String(cycle.id),
             cycle,
             yearSequence: cycleIndex + 1
@@ -292,8 +296,9 @@ function getSelectedDashboardCycleScope() {
 }
 
 
-function setDashboardCycleSelection(year = "", cycleId = "") {
+function setDashboardCycleSelection(year = "", cycleId = "", quarter = "") {
 
+    dashboardQuarter = /^[1-4]$/.test(String(quarter)) ? String(quarter) : "";
     selectedDashboardYear = String(year || "");
     selectedDashboardCycleId = String(cycleId || "");
 
@@ -302,12 +307,23 @@ function setDashboardCycleSelection(year = "", cycleId = "") {
 }
 
 
+function dashboardVisitInPeriod(visit, scope) {
+    if (!scope) return true;
+    const value = visit.date || visit.visitDate || visit.completedAt || visit.createdAt || "";
+    const date = typeof getNormalizedVisitDate === "function"
+        ? getNormalizedVisitDate(value) : String(value).slice(0, 10);
+    if (!date) return false;
+    if (date.slice(0, 4) !== scope.year) return false;
+    return !scope.quarter || Math.ceil(Number(date.slice(5, 7)) / 3) === Number(scope.quarter);
+}
+
 function dashboardVisitMatchesCycleScope(
     visit,
     scope = getSelectedDashboardCycleScope()
 ) {
 
     if (!scope) return true;
+    if (!dashboardVisitInPeriod(visit, scope)) return false;
 
     if (scope.type === "baseline") {
 
@@ -535,7 +551,7 @@ function getDashboardAvailableYears(facilities) {
 
         getFacilityVisits(facility.license).forEach(visit => {
 
-            if (visit.visitType === "reactive") return;
+            if (visit.visitType === "reactive" || visit.visitCycleId) return;
 
             const year = getDashboardVisitYear(visit);
 
@@ -650,6 +666,11 @@ function getDashboardCycleOptionLabel(option) {
 
 function updateDashboardPeriodDescription() {
 
+    const quarter = document.getElementById("dashboardQuarterSelect");
+    if (quarter) {
+        quarter.disabled = !selectedDashboardYear;
+        quarter.value = dashboardQuarter;
+    }
     const description = document.getElementById("dashboardPeriodDescription");
     const badge = document.getElementById("dashboardPeriodBadge");
 
@@ -705,6 +726,7 @@ function updateDashboardPeriodDescription() {
         description.textContent += " " + describeCycleTarget(dashboardPeriodFacilities, scope.cycle) +
             " · البطاقات أدناه تعرض سجلات الدورة الأصلية.";
     }
+    if (scope.quarter) description.textContent += " مؤشرات الزيارات والمخالفات للربع المحدد، والمستهدف وبطاقات اللجان للدورة كاملة.";
     badge.textContent = getDashboardCycleStatusLabel(scope.cycle);
     badge.className = "dashboard-period-badge";
 
@@ -814,6 +836,17 @@ function initializeDashboardCycleSelectors(facilities) {
         ? [...facilities]
         : [];
 
+    const active = typeof getActivePeriodicVisitCycle === "function"
+        ? getActivePeriodicVisitCycle()
+        : getDashboardPeriodicCycles().find(cycle => cycle.status === "active");
+    const latest = active || getDashboardPeriodicCycles().sort((a,b) =>
+        String(b.startedAt || b.startedLocalDate).localeCompare(String(a.startedAt || a.startedLocalDate)))[0];
+    const activeId = latest ? String(latest.id) : "";
+    if (latest && lastDashboardActiveId !== activeId &&
+        (typeof isCommitteeUser !== "function" || !isCommitteeUser())) {
+        setDashboardCycleSelection(getDashboardCycleYear(latest), activeId);
+    }
+    lastDashboardActiveId = activeId;
     const years = getDashboardAvailableYears(dashboardPeriodFacilities);
 
     if (selectedDashboardYear && !years.includes(selectedDashboardYear)) {
@@ -843,7 +876,13 @@ function initializeDashboardCycleSelectors(facilities) {
     yearSelect.dataset.dashboardPeriodInitialized = "true";
     cycleSelect.dataset.dashboardPeriodInitialized = "true";
 
+    document.getElementById("dashboardQuarterSelect")?.addEventListener("change", event => {
+        dashboardQuarter = event.target.value;
+        refreshDashboardCycleSelection();
+    });
+
     yearSelect.addEventListener("change", () => {
+        dashboardQuarter = "";
 
         selectedDashboardYear = yearSelect.value;
         selectedDashboardCycleId = "";
@@ -924,7 +963,7 @@ function updateCycleScopedDashboard(facilities, scope) {
         "مخالفات الدورة المحددة";
 
     const externalStats = typeof getExternalVisitStats === "function"
-        ? getExternalVisitStats()
+        ? getExternalVisitStats(scope)
         : { total: 0, violations: 0, completed: 0, inProgress: 0, cancelled: 0 };
 
     document.getElementById("externalMissionsTotal").textContent = externalStats.total;

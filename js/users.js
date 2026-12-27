@@ -1577,9 +1577,10 @@ function getCardCompletedVisits(assignment) {
 
 // Card-only projection. Treat each bulk operation as one start, even if its
 // individual rows have slightly different timestamps. Never sort stored rows.
-function getCommitteeCardKpis(username) {
+function getCommitteeCardKpis(username, scope = null) {
     const batches = new Map();
     for (const assignment of getActiveAssignmentsForCommittee(username)) {
+        if (scope?.type === "cycle" && String(assignment.visitCycleId || "") !== scope.id) continue;
         const start = getAssignmentEventTime(assignment.assignedAt);
         const id = assignment.assignmentBatchId || assignment.smartBatchId;
         const key = id ? `batch:${id}` : `time:${start}`;
@@ -2923,7 +2924,11 @@ function renderCommitteeAssignmentCards() {
 
     container.innerHTML = getCommitteeUsers().map(committee => {
 
-        const kpis = getCommitteeCardKpis(committee.username);
+        const scope = typeof getSelectedDashboardCycleScope === "function" ? getSelectedDashboardCycleScope() : null;
+        const kpis = getCommitteeCardKpis(committee.username, scope);
+        const outside = scope?.type === "cycle" ? Object.values(facilityAssignments).filter(item =>
+            isActiveAssignment(item) && item.committeeUsername === committee.username &&
+            String(item.visitCycleId || "") !== scope.id).length : 0;
         const progressClass = getCompletionRateClass(kpis.completionRate);
 
         return `
@@ -2939,6 +2944,7 @@ function renderCommitteeAssignmentCards() {
                         <div>
                             <h6>${escapeHtml(committee.committeeName)}</h6>
                             <small>${escapeHtml(committee.username)}</small>
+                            ${outside ? `<small class="d-block">إسنادات مفتوحة خارج الدورة المحددة: ${outside}</small>` : ""}
                             <small class="d-block">${kpis.assignedCount && !kpis.remainingCount ? "آخر إسناد مكتمل" : "الإسنادات الحالية"}</small>
                         </div>
                     </div>
@@ -3568,6 +3574,7 @@ function initializeAssignmentBoard() {
             if (typeof initializeDashboardCycleSelectors === "function") {
 
                 initializeDashboardCycleSelectors(allFacilities);
+                refreshDashboardCycleSelection();
 
             }
 
@@ -3643,6 +3650,7 @@ function initializeAssignmentBoard() {
             if (typeof initializeDashboardCycleSelectors === "function") {
 
                 initializeDashboardCycleSelectors(allFacilities);
+                refreshDashboardCycleSelection();
 
             }
 

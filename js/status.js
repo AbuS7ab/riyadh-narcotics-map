@@ -161,6 +161,8 @@ function createVisitRecord(visit) {
         result,
         incompleteReason: visit.incompleteReason || "",
         ...violationTypeFields(visit),
+        ...(Array.isArray(visit.resultRevisions) ? { resultRevisions: visit.resultRevisions } : {}),
+        ...(visit.violationDetails ? { violationDetails: visit.violationDetails } : {}),
         transactionNumber: String(visit.transactionNumber || "").trim(),
         visitStatus,
         violation: result === "violation" || Boolean(visit.violation),
@@ -735,4 +737,57 @@ function readViolationTypes(group, result) {
         violationTypes: [...group.querySelectorAll("input:checked")].map(box => box.value),
         violationTypeOther: group.querySelector('input[type="text"]').value
     });
+}
+
+function visitResultSnapshot(visit) {
+    return {
+        result: visit.violation || visit.result === "violation" ? "violation" : "no_violation",
+        ...violationTypeFields(visit),
+        notes: String(visit.notes || ""),
+        transactionNumber: String(visit.transactionNumber || "").trim()
+    };
+}
+
+function visitEditVersion(visit) {
+    return JSON.stringify([visit.id, visit.date, visit.assignmentId || null,
+        visit.visitCycleId || null, visit.committeeUsername || "", visitResultSnapshot(visit),
+        visit.resultRevisions?.length || 0]);
+}
+
+async function reviseInspectionResult(license, id, expectedVersion, input) {
+    if (!isAdminUser()) throw new Error("هذا الإجراء لمدير النظام فقط.");
+    const reason = String(input.reason || "").trim();
+    if (!reason) throw new Error("اكتب سبب التعديل.");
+    if (!["violation", "no_violation"].includes(input.result)) throw new Error("نتيجة غير صالحة.");
+    const actor = currentUser.username;
+    const at = new Date().toISOString();
+    const after = visitResultSnapshot({
+        result: input.result, ...violationTypeFields(input),
+        notes: input.notes, transactionNumber: input.transactionNumber
+    });
+    facilityStatus = await mutateCloudObject("facilityStatus", async next => {
+        const remoteUser = (await peekCloudObjectStrict("users"))[actor];
+        if (remoteUser?.role !== "admin" || !remoteUser.active) throw new Error("لا تتوفر صلاحية المدير.");
+        if (!isAdminUser() || currentUser.username !== actor) throw new Error("تغيّرت جلسة المستخدم.");
+        const facility = next[String(license)];
+        const matches = facility?.visits?.filter(v => v.id && String(v.id) === String(id)) || [];
+        const visit = matches[0];
+        if (matches.length !== 1 || visit.visitStatus !== "visited" || visit.result === "incomplete" ||
+            visitEditVersion(visit) !== expectedVersion) {
+            throw new Error("تغيّر سجل الزيارة أو تعذّر تحديده. حدّث الصفحة ثم راجعه.");
+        }
+        const before = visitResultSnapshot(visit);
+        const unclassified = before.result === "violation" && !before.violationTypes && !after.violationTypes;
+        const error = validateViolationTypes(after);
+        if (error && !unclassified) throw new Error(error);
+        if (JSON.stringify(before) === JSON.stringify(after)) throw new Error("لم تتغير بيانات الزيارة.");
+        visit.resultRevisions = [...(visit.resultRevisions || []), { before, after, actor, at, reason }];
+        delete visit.violationTypes;
+        delete visit.violationTypeOther;
+        Object.assign(visit, after, { violation: after.result === "violation" });
+        if (getLatestVisit(facility) === visit) syncLatestVisitState(facility);
+        return next;
+    });
+    restoreDurableViolationActions();
+    if (typeof invalidateEmployeePerformanceCache === "function") invalidateEmployeePerformanceCache();
 }

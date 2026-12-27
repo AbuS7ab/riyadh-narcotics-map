@@ -744,7 +744,7 @@ function renderVisitHistory(visits, facilityLicense = "") {
 
     }
 
-    return visits.map(visit => {
+    return visits.map((visit, index) => {
 
         const display = getVisitStatusDisplay(visit);
         const committeeName = visit.committeeName || "";
@@ -777,6 +777,7 @@ function renderVisitHistory(visits, facilityLicense = "") {
                 ${visit.notes
                     ? `<div class="small mt-2"><strong>الملاحظات:</strong> ${escapeHtml(visit.notes)}</div>`
                     : ''}
+                ${renderInspectionEditor(visit, index)}
                 ${typeof renderViolationActionTimeline === "function"
                     ? renderViolationActionTimeline(visit, facilityLicense)
                     : ""}
@@ -1027,6 +1028,7 @@ function showFacilityDetails(facility) {
 
     `;
 
+    bindInspectionEditors(details, facility, visits);
     const newVisit = document.getElementById("newVisit");
     const visitForm = document.getElementById("visitForm");
     const visitDate = document.getElementById("visitDate");
@@ -1300,6 +1302,15 @@ function showFacilityDetails(facility) {
                     : null
             };
 
+        if (currentAssignment?.visitType !== "reactive" && visitCycleMetadata.visitCycleId) {
+            const cycle = getPeriodicVisitPlan().cycles.find(item => item.id === visitCycleMetadata.visitCycleId);
+            const start = getPeriodicVisitCycleStartDate(cycle);
+            if (!start || visitDate.value < start || start.slice(0, 4) !== visitDate.value.slice(0, 4)) {
+                visitSaveMessage.textContent = "تاريخ الزيارة خارج سنة الدورة أو سابق لبدايتها. راجع التاريخ والدورة مع المدير.";
+                visitSaveMessage.className = "small text-danger mb-2";
+                return;
+            }
+        }
         saveVisit.disabled = true;
         visitSaveMessage.textContent = "جاري حفظ الزيارة ومزامنتها...";
         visitSaveMessage.className = "small text-muted mb-2";
@@ -1396,4 +1407,76 @@ function showFacilityDetails(facility) {
 
     });
 
+}
+
+function renderInspectionEditor(visit, index) {
+    if (!isAdminUser() || !visit.id || visit.visitStatus !== "visited" || visit.result === "incomplete") return "";
+    const describe = snapshot => [getVisitResultLabel(snapshot), violationTypeLabel(snapshot),
+        snapshot.transactionNumber, snapshot.notes].filter(Boolean).map(value => escapeHtml(String(value))).join(" · ");
+    const history = (visit.resultRevisions || []).map(entry => `
+        <div class="border-top py-2">
+            <strong>${escapeHtml(entry.actor)}</strong> · ${escapeHtml(new Date(entry.at).toLocaleString("ar-SA-u-ca-gregory", { timeZone: "Asia/Riyadh" }))}
+            <div>قبل: ${describe(entry.before)}</div><div>بعد: ${describe(entry.after)}</div>
+            <div>السبب: ${escapeHtml(entry.reason)}</div>
+        </div>`).join("");
+    return `
+        ${history ? `<details class="small mt-2"><summary>سجل التعديلات (${visit.resultRevisions.length})</summary>${history}</details>` : ""}
+        <details class="mt-2 border-top pt-2" data-edit-visit="${index}">
+            <summary class="text-success fw-bold">تعديل نتيجة الزيارة</summary>
+            <label class="d-block my-2">النتيجة
+                <select class="form-select" data-result>
+                    <option value="no_violation">لا توجد مخالفة</option>
+                    <option value="violation">توجد مخالفة</option>
+                </select>
+            </label>
+            <div data-types hidden></div>
+            <label class="d-block my-2">رقم المعاملة<input data-number class="form-control"></label>
+            <label class="d-block my-2">الملاحظات<textarea data-notes class="form-control"></textarea></label>
+            <label class="d-block my-2">سبب التعديل (إلزامي)<textarea data-reason class="form-control" required></textarea></label>
+            <small>سيُحفظ التعديل باسمك مع النتيجة السابقة. لا تستخدم هذا الخيار لتسجيل التلافي.</small>
+            <div role="status" class="text-danger small"></div>
+            <button type="button" class="btn btn-success w-100 mt-2" data-save-revision>حفظ التعديل</button>
+        </details>`;
+}
+
+function bindInspectionEditors(details, facility, visits) {
+    if (!isAdminUser()) return;
+    details.querySelectorAll("[data-edit-visit]").forEach(editor => {
+        const visit = visits[Number(editor.dataset.editVisit)];
+        const version = visitEditVersion(visit);
+        const result = editor.querySelector("[data-result]");
+        const group = editor.querySelector("[data-types]");
+        const number = editor.querySelector("[data-number]");
+        const notes = editor.querySelector("[data-notes]");
+        const message = editor.querySelector("[role=status]");
+        const save = editor.querySelector("[data-save-revision]");
+        result.value = visitResultSnapshot(visit).result;
+        notes.value = visit.notes || "";
+        number.value = visit.transactionNumber || "";
+        setupViolationTypes(result, group, visit);
+        save.addEventListener("click", async () => {
+            const input = { result: result.value, ...readViolationTypes(group, result.value),
+                notes: notes.value, transactionNumber: number.value,
+                reason: editor.querySelector("[data-reason]").value.trim() };
+            if (!input.reason) {
+                message.textContent = "اكتب سبب التعديل.";
+                return;
+            }
+            if (!window.confirm("تأكيد تعديل زيارة " + facility.name + " بتاريخ " + visit.date +
+                " إلى «" + getVisitResultLabel(input) + "»؟ سيبقى سجل التعديلات والإجراءات السابقة محفوظًا.")) return;
+            save.disabled = true;
+            message.textContent = "جارٍ الحفظ…";
+            try {
+                await reviseInspectionResult(facility.license, visit.id, version, input);
+            } catch (error) {
+                message.textContent = /[ء-ي]/.test(error.message) ? error.message : "تعذّر تأكيد الحفظ. حدّث الصفحة وراجع السجل.";
+                save.disabled = false;
+                return;
+            }
+            message.textContent = "تم حفظ التعديل.";
+            applyFilters();
+            refreshEmployeePerformanceDashboard();
+            showFacilityDetails(facility);
+        });
+    });
 }
