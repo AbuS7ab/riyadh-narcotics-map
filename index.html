@@ -602,6 +602,17 @@
                          role="status"></div>
                 </div>
 
+                <details id="cycleDecisions" class="mx-3 my-2" hidden>
+                    <summary class="text-success fw-bold">قرارات الدورة الحالية</summary>
+                    <p class="small my-2">يؤثر القرار على المستهدف والإنجاز التشغيلي فقط. لا يضيف زيارة أو يغيّر سجل الموظف. لا يمكن استبعاد إسناد مفتوح.</p>
+                    <form class="d-grid gap-2">
+                        <select required class="form-select" aria-label="المنشأة والإجراء"></select>
+                        <textarea class="form-control" placeholder="سبب القرار أو مرجع الاعتماد" aria-label="سبب القرار" maxlength="500" required></textarea>
+                        <button class="btn btn-outline-success" type="submit">مراجعة القرار وحفظه</button>
+                    </form>
+                    <output class="small" role="status"></output>
+                    <ul class="small mt-2"></ul>
+                </details>
                 <div class="assignment-board-body">
                     <div>
                         <div class="assignment-list-filters">

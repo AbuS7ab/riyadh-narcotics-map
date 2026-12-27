@@ -363,7 +363,7 @@ test("Admin can make every active unassigned facility immediately available", as
     assert.equal(cycle.availabilityMode, "all");
     assert.equal(
         cycle.startedLocalDate,
-        context.getCurrentLocalDateValue()
+        new Date(Date.parse(cycle.startedAt) + 10800000).toISOString().slice(0,10)
     );
     assert.equal(previousCycle.status, "closed");
     assert.equal(previousCycle.closeReason, "admin_opened_all_facilities");
@@ -1066,4 +1066,59 @@ test("the visit form stores a manual transaction number above notes", () => {
         /رقم المعاملة:<\/strong>[\s\S]*visit\.transactionNumber/
     );
 
+});
+
+test("cycle decisions preserve evidence, open work and next-cycle eligibility", async () => {
+    const facilities = ["100","101","102","103"].map(license => ({ license }));
+    const assignments = {
+        100: createCompletedAssignment("100"),
+        101: { ...createCompletedAssignment("101"), visitCycleId: "cycle-1" },
+        102: { ...createCompletedAssignment("102"), status: "assigned" }
+    };
+    const statuses = {
+        100: createFacilityStatus("100","2026-02-01"),
+        101: createFacilityStatus("101","2026-09-01", {
+            visitCycleId: "cycle-1", visitStatus: "partial", result: "incomplete"
+        }),
+        103: createFacilityStatus("103","2026-09-01",{ visitCycleId: "cycle-1" })
+    };
+    const { context:c, supabase } = await createCycleRuntime({
+        assignments, statuses, appSettings: { periodicVisitPlan: createActiveCycle(facilities.map(f=>f.license)) }
+    });
+    const before = structuredClone(supabase.rows);
+    const decide = (i, action, note="سبب موثق") => c.saveCycleDecision("cycle-1",facilities[i],action,note);
+    await assert.rejects(decide(2,"exclude"));
+    await assert.rejects(decide(3,"exclude"));
+    await assert.rejects(decide(0,"exclude","  "));
+    await assert.rejects(decide(0,"confirm"));
+    await decide(0,"exclude");
+    await decide(1,"confirm");
+    const summary = c.getPeriodicVisitCycleSummary(facilities);
+    assert.equal(summary.total,3);
+    assert.equal(summary.completed,2);
+    assert.equal(summary.assigned,1);
+    assert.equal(c.isFacilityAssignableForVisit(facilities[0]),false);
+    assert.equal(c.isFacilityAssignableForVisit(facilities[0],"reactive"),true);
+    await decide(0,"restore");
+    assert.equal(c.getPeriodicVisitCycleSummary(facilities).total,4);
+    await decide(0,"exclude");
+    assert.equal(c.getActivePeriodicVisitCycle().decisions.length,4);
+    await c.openAllFacilitiesForPeriodicAssignment(facilities,75);
+    const closed = c.getPeriodicVisitPlan().cycles[0];
+    assert.deepEqual({...closed.closingTarget}, {total:3, completed:2, confirmed:1});
+    assert.match(c.describeCycleTarget([],closed), /66.67%/);
+    assert.equal(c.getPeriodicVisitCycleSummary(facilities).total,4);
+    assert.equal(c.getPeriodicVisitCycleSummary(facilities).completed,0);
+    assert.equal(c.isFacilityAssignableForVisit(facilities[0]),true);
+    await assert.rejects(decide(0,"exclude"));
+    for (const key of ["facilityStatus","facilityAssignments","facilityAssignmentHistory"]) {
+        assert.deepEqual(supabase.rows.get(key),before.get(key));
+    }
+});
+
+test("committee cannot approve operational changes", async () => {
+    const { context:c } = await createCycleRuntime({
+        currentUser:"committee4", appSettings:{periodicVisitPlan:createActiveCycle()}
+    });
+    await assert.rejects(c.saveCycleDecision("cycle-1",{license:"100"},"exclude","سبب"));
 });

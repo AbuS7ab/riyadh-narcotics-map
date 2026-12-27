@@ -191,6 +191,14 @@ function getDashboardPeriodYear(value) {
 
 function getDashboardCycleYear(cycle) {
 
+    // Riyadh is UTC+3. Prefer the saved business date, including at New Year.
+    if (/^\d{4}-\d{2}-\d{2}$/.test(cycle?.startedLocalDate || "")) {
+        return cycle.startedLocalDate.slice(0, 4);
+    }
+    if (String(cycle?.startedAt || "").endsWith("Z") && Number.isFinite(Date.parse(cycle.startedAt))) {
+        return String(new Date(Date.parse(cycle.startedAt) + 3 * 3600000).getUTCFullYear());
+    }
+
     return getDashboardPeriodYear(
         cycle && (
             cycle.startedAt ||
@@ -669,6 +677,11 @@ function updateDashboardPeriodDescription() {
             cycle: scope.cycle,
             yearSequence: scope.yearSequence
         })} · ${mode}.`;
+    if ((scope.cycle.status === "active" || scope.cycle.closingTarget) && typeof describeCycleTarget === "function" &&
+        (isAdminUser() || isViewerUser())) {
+        description.textContent += " " + describeCycleTarget(dashboardPeriodFacilities, scope.cycle) +
+            " · البطاقات أدناه تعرض سجلات الدورة الأصلية.";
+    }
     badge.textContent = getDashboardCycleStatusLabel(scope.cycle);
     badge.className = "dashboard-period-badge";
 

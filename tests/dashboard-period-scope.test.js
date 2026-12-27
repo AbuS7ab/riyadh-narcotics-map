@@ -309,3 +309,20 @@ test("year and cycle controls are read-only dashboard selectors", () => {
     );
 
 });
+
+test("Riyadh New Year starts a clean cycle while preserving the prior dashboard", () => {
+    const {context:c} = createDashboardPeriodRuntime();
+    const old = c.setDashboardCycleSelection("2026","cycle-2");
+    const before = c.getDashboardCycleMetrics(facilities,old);
+    const cycle = { id:"new", startedAt:"2026-12-31T21:00:00.000Z", status:"active", facilityLicenses:["100","200"] };
+    c.getPeriodicVisitPlan().cycles.push(cycle);
+    assert.equal(c.getDashboardCycleYear(cycle),"2027");
+    assert.equal(c.getDashboardCycleYear({startedAt:"2026-12-31T20:59:59Z"}),"2026");
+    assert.equal(c.getDashboardCycleYear({...cycle,startedLocalDate:"2027-01-01"}),"2027");
+    const scope = c.setDashboardCycleSelection("2027","new");
+    assert.equal(scope.yearSequence,1);
+    const m = c.getDashboardCycleMetrics(facilities,scope);
+    assert.equal(m.pending,2);
+    assert.equal(m.visited + m.partial + m.violations,0);
+    assert.deepEqual(c.getDashboardCycleMetrics(facilities,old),before);
+});

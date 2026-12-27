@@ -1050,7 +1050,9 @@ function getPeriodicAssignmentEligibility(
 
     }
 
-    if (hasFacilityCompletedPeriodicCycle(license, cycle.id)) {
+    const decision = effectiveCycleDecision(cycle, license);
+    if (decision === "exclude") return { eligible: false, reason: "excluded_cycle" };
+    if (decision === "confirm" || hasFacilityCompletedPeriodicCycle(license, cycle.id)) {
 
         return { eligible: false, reason: "completed_cycle" };
 
@@ -1140,13 +1142,15 @@ function getPeriodicVisitCycleSummary(facilities, options = {}) {
 
         if (!cycleLicenses.has(String(facility.license))) return;
 
-        summary.total += 1;
+        if (!isFacilityEligibleForAssignment(facility)) return;
 
         const eligibility = getPeriodicAssignmentEligibility(
             facility,
             { ...options, cycle }
         );
 
+        if (eligibility.reason === "excluded_cycle") return;
+        summary.total += 1;
         if (eligibility.reason === "completed_cycle") {
 
             summary.completed += 1;
@@ -1425,10 +1429,12 @@ async function startPeriodicVisitCycle(
 
             if (!activeCycle || cycle.id !== activeCycle.id) return cycle;
 
+            const closingTarget = cycleTargetNumbers(activeFacilities, cycle);
             if (!activeCycleComplete) {
 
                 return {
                     ...cycle,
+                    closingTarget,
                     status: "closed",
                     closedAt: cycleClosedAt,
                     closedBy: currentUser.username,
@@ -1439,6 +1445,7 @@ async function startPeriodicVisitCycle(
 
             return {
                 ...cycle,
+                closingTarget,
                 status: "completed",
                 completedAt: cycleClosedAt
             };
@@ -1450,9 +1457,7 @@ async function startPeriodicVisitCycle(
 
         }, 0) + 1;
         const startedAt = new Date().toISOString();
-        const startedLocalDate = typeof getCurrentLocalDateValue === "function"
-            ? getCurrentLocalDateValue()
-            : startedAt.slice(0, 10);
+        const startedLocalDate = new Date(Date.parse(startedAt) + 3 * 3600000).toISOString().slice(0, 10);
 
         startedCycle = {
             id: createPeriodicVisitCycleId(sequence),
@@ -3180,6 +3185,7 @@ function renderPeriodicVisitCyclePanel(facilities) {
 
     const cycle = getActivePeriodicVisitCycle();
     const activeFacilities = facilities.filter(isFacilityEligibleForAssignment);
+    renderCycleDecisions(activeFacilities, cycle);
 
     if (!cycle) {
 
@@ -3258,6 +3264,7 @@ function renderPeriodicVisitCyclePanel(facilities) {
             <strong>${summary.unknownVisitDate}</strong>
         </div>
     `;
+    description.textContent += " " + describeCycleTarget(activeFacilities, cycle);
     intervalInput.value = String(
         cycle.minimumIntervalDays || defaultPeriodicVisitIntervalDays
     );
@@ -4854,4 +4861,132 @@ function initializeUserInterface() {
 
     initializeUsersPanel();
 
+}
+
+function cycleDecision(cycle, license) {
+    return (cycle.decisions || []).findLast(entry => entry.license === String(license));
+}
+
+function cycleDecisionOption(cycle, license, assignment, visits) {
+    const previous = cycleDecision(cycle, license);
+    if (previous && previous.action !== "restore") return "restore";
+    if (isActiveAssignment(assignment)) return "";
+    const current = visits.filter(visit => visit.visitCycleId === cycle.id);
+    if (current.some(visitIndicatesCompletion)) return "";
+    if (assignment?.visitCycleId === cycle.id && assignment.status === "completed" &&
+        assignment.visitType !== "reactive" && assignment.id) return "confirm";
+    return current.length ? "" : "exclude";
+}
+
+function effectiveCycleDecision(cycle, license) {
+    const entry = cycleDecision(cycle, license);
+    if (!entry || entry.action === "restore") return "";
+    const assignment = getFacilityAssignment(license);
+    const visits = getFacilityVisits(license).filter(v => v.visitCycleId === cycle.id);
+    if (isActiveAssignment(assignment) || visits.some(visitIndicatesCompletion)) return "";
+    if (entry.action === "exclude" && !visits.length) return "exclude";
+    if (entry.action === "confirm" && assignment?.id === entry.assignmentId &&
+        assignment.status === "completed" && assignment.visitCycleId === cycle.id) return "confirm";
+    return "";
+}
+
+// Append only to the active plan. Never synthesize a visit or change an assignment.
+async function saveCycleDecision(cycleId, facility, action, reason) {
+    const license = String(facility.license);
+    const note = String(reason || "").trim();
+    const initial = getActivePeriodicVisitCycle();
+    const expected = getFacilityAssignment(license)?.id || null;
+    if (!isAdminUser() || !note || note.length > 500 || !initial || initial.id !== cycleId ||
+        !["restore", "confirm", "exclude"].includes(action)) throw Error("راجع الصلاحية والدورة والسبب.");
+    const conflict = "تغيّرت بيانات الدورة أو المنشأة. حدّث الصفحة وراجعها قبل المحاولة.";
+    return mutateCloudObject("appSettings", async settings => {
+        const cycle = getActivePeriodicVisitCycle(settings);
+        if (!cycle || cycle.id !== cycleId || !cycle.facilityLicenses.map(String).includes(license) ||
+            JSON.stringify(cycleDecision(cycle, license)) !== JSON.stringify(cycleDecision(initial, license))) {
+            throw Error(conflict);
+        }
+        const [assignments, statuses, overrides] = await Promise.all(
+            ["facilityAssignments", "facilityStatus", "facilityOverrides"].map(key => peekCloudObjectStrict(key))
+        );
+        const assignment = assignments[license];
+        if ((assignment?.id || null) !== expected ||
+            (action !== "restore" && (!isFacilityEligibleForAssignment(facility) ||
+                overrides[license]?.activityStatus === "cancelled")) ||
+            cycleDecisionOption(cycle, license, assignment, statuses[license]?.visits || []) !== action) {
+            throw Error(conflict);
+        }
+        cycle.decisions = [...(cycle.decisions || []), {
+            license, action, reason: note, assignmentId: expected,
+            by: currentUser.username, at: new Date().toISOString()
+        }];
+        return settings;
+    });
+}
+
+function cycleTargetNumbers(facilities, cycle) {
+    const summary = getPeriodicVisitCycleSummary(facilities, { cycle });
+    const confirmed = facilities.filter(f =>
+        effectiveCycleDecision(cycle, f.license) === "confirm").length;
+    return {total: summary.total, completed: summary.completed, confirmed};
+}
+
+function describeCycleTarget(facilities, cycle) {
+    const summary = cycle.closingTarget || cycleTargetNumbers(facilities, cycle);
+    const confirmed = summary.confirmed;
+    const rate = summary.total ? (100 * summary.completed / summary.total).toFixed(2) : "0";
+    return `المستهدف التشغيلي: ${summary.total} · المنجز: ${summary.completed} (منه ${confirmed} باعتماد إداري) · المتبقي: ${summary.total - summary.completed} · الإنجاز: ${rate}%`;
+}
+
+
+function renderCycleDecisions(facilities, cycle) {
+    const panel = document.getElementById("cycleDecisions");
+    if (!panel) return;
+    panel.hidden = !cycle || !isAdminUser();
+    if (panel.hidden) return;
+    const labels = { exclude: "استبعاد من الدورة الحالية", confirm: "اعتماد إنجاز إداري", restore: "تراجع عن القرار" };
+    const options = [];
+    for (const facility of facilities) {
+        const license = String(facility.license);
+        if (!cycle.facilityLicenses.includes(license)) continue;
+        const action = cycleDecisionOption(cycle, license, getFacilityAssignment(license), getFacilityVisits(license));
+        if (action) options.push({ facility, action });
+    }
+    const form = panel.querySelector("form");
+    const select = form.querySelector("select");
+    const reason = form.querySelector("textarea");
+    const message = panel.querySelector("output");
+    const button = form.querySelector("button");
+    const history = panel.querySelector("ul");
+    history.replaceChildren();
+    for (const event of cycle.decisions || []) {
+        const li = document.createElement("li");
+        li.textContent = [event.license, labels[event.action], event.reason, event.by,
+            new Date(event.at).toLocaleString("ar-SA-u-ca-gregory", {timeZone:"Asia/Riyadh"})].join(" · ");
+        history.append(li);
+    }
+    select.replaceChildren(new Option("اختر المنشأة والإجراء", ""));
+    options.forEach(({facility, action}, i) => {
+        select.add(new Option(`${facility.license} — ${facility.name} — ${labels[action]}`, String(i)));
+    });
+    button.disabled = !options.length;
+    reason.value = "";
+    message.textContent = "";
+    form.onsubmit = async event => {
+        event.preventDefault();
+        const item = options[select.value];
+        if (!item || button.disabled || !reason.value.trim()) return;
+        const { facility, action } = item;
+        if (!window.confirm(`${labels[action]}: ${facility.license}\n${reason.value.trim()}\nلن تتغير الزيارات أو الإسنادات.`)) return;
+        button.disabled = true;
+        try {
+            await saveCycleDecision(cycle.id, facility, action, reason.value);
+        } catch (error) {
+            message.textContent = error.message || "تعذر حفظ القرار. حدّث الصفحة.";
+            button.disabled = false;
+            return;
+        }
+        renderAssignmentBoard(allFacilities);
+        initializeDashboardCycleSelectors(allFacilities);
+        message.textContent = "تم حفظ القرار في سجل الدورة.";
+    };
 }
