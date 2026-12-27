@@ -457,6 +457,29 @@ function getDashboardScopeFacilityObjects(facilities, scope) {
 }
 
 
+function dashboardViolationCount(visits) {
+    return visits.reduce((sum, visit) => {
+        const violation = typeof visitIndicatesViolation === "function"
+            ? visitIndicatesViolation(visit) : visit.violation || visit.result === "violation";
+        return violation ? sum + countedViolationTypes(visit).length : sum;
+    }, 0);
+}
+
+function renderViolationTypeSummary(stats) {
+    const summary = document.getElementById("violationTypeSummary");
+    if (!summary) return;
+    summary.replaceChildren();
+    for (const [type, count] of Object.entries(stats.byType)) {
+        const item = document.createElement("span");
+        item.className = "border rounded px-3 py-2 bg-white";
+        item.textContent = type + ": " + count;
+        summary.appendChild(item);
+    }
+    const total = document.createElement("strong");
+    total.textContent = "إجمالي المخالفات: " + stats.total + " | المنشآت المخالفة: " + stats.facilityCount;
+    summary.appendChild(total);
+}
+
 function getDashboardCycleMetrics(facilities, scope) {
 
     const licenses = getDashboardScopeFacilityLicenses(facilities, scope);
@@ -485,7 +508,7 @@ function getDashboardCycleMetrics(facilities, scope) {
             return state.visitStatus === "partial";
 
         }).length,
-        violations: states.filter(state => state.violation).length,
+        violations: dashboardViolationCount(states.flatMap(state => state.visits)),
         completionRate: total > 0
             ? Math.round((visited / total) * 100)
             : 0
@@ -842,6 +865,10 @@ function initializeDashboardCycleSelectors(facilities) {
 function updateCycleScopedDashboard(facilities, scope) {
 
     const metrics = getDashboardCycleMetrics(facilities, scope);
+    const dateFrom = typeof getNormalizedVisitDate === "function"
+        ? getNormalizedVisitDate(activeFilters.visitDateFrom) : "";
+    const dateTo = typeof getNormalizedVisitDate === "function"
+        ? getNormalizedVisitDate(activeFilters.visitDateTo) : "";
     const scopeFacilities = getDashboardScopeFacilityObjects(facilities, scope);
     const hospitals = scopeFacilities.filter(facility => {
 
@@ -910,11 +937,13 @@ function updateCycleScopedDashboard(facilities, scope) {
 
         const violationActionStats = getViolationActionStats(
             scopeFacilities,
-            "",
-            "",
+            dateFrom,
+            dateTo,
             visit => dashboardVisitMatchesCycleScope(visit, scope)
         );
 
+        document.getElementById("violationCount").textContent = violationActionStats.total;
+        renderViolationTypeSummary(violationActionStats);
         document.getElementById("violationActionsTotal").textContent =
             violationActionStats.total;
         document.getElementById("violationActionsFollowUp").textContent =
@@ -998,25 +1027,7 @@ function updateDashboard(facilities) {
 
     });
     const plannedVisitTotal = plannedVisits.length;
-    const plannedViolationTotal = hasDateFilter
-        ? plannedVisits.filter(visit => {
-
-            return typeof visitIndicatesViolation === "function"
-                ? visitIndicatesViolation(visit)
-                : Boolean(visit.violation);
-
-        }).length
-        : facilities.filter(facility => {
-
-            if (typeof facilityHasViolationRecord === "function") {
-
-                return facilityHasViolationRecord(facility.license);
-
-            }
-
-            return getFacilityStatus(facility.license).violation === true;
-
-        }).length;
+    const plannedViolationTotal = dashboardViolationCount(plannedVisits);
     const externalStats = typeof getExternalVisitStats === "function"
         ? getExternalVisitStats()
         : { total: 0, violations: 0, completed: 0, inProgress: 0, cancelled: 0 };
@@ -1047,6 +1058,7 @@ function updateDashboard(facilities) {
             dateTo
         );
 
+        renderViolationTypeSummary(violationActionStats);
         document.getElementById("violationActionsTotal").textContent =
             violationActionStats.total;
         document.getElementById("violationActionsFollowUp").textContent =

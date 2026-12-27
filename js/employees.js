@@ -505,10 +505,8 @@ function getEmployeeProfile(employeeId) {
         lastActivity: activityDates[0] || "",
         completedFacilities: new Set(visits.map(visit => String(visit.facilityLicense))).size,
         reactiveVisits,
-        violations: new Set(
-            visits.filter(visit => visit.violation || visit.result === "violation")
-                .map(visit => String(visit.facilityLicense))
-        ).size,
+        violations: visits.filter(visit => visit.violation || visit.result === "violation")
+            .flatMap(countedViolationTypes).length,
         externalMissions: missions.length
     };
 
@@ -1052,7 +1050,8 @@ function buildEmployeePerformanceCache() {
                 facilityType: getPerformanceFacilityCategory(facility.type),
                 committeeUsername: visit.committeeUsername || "",
                 visitType: visit.visitType || "periodic",
-                violation: Boolean(visit.violation || visit.result === "violation")
+                violationTypes: visit.violation || visit.result === "violation"
+                    ? countedViolationTypes(visit) : []
             };
 
             getPerformanceEventEmployeeIds(
@@ -1227,8 +1226,9 @@ function calculateEmployeePerformanceRows(filters) {
                 .filter(event => event.visitType === "reactive")
                 .map(event => event.id)
         )];
-        const violationFacilityIds = [...new Set(
-            plannedEvents.filter(event => event.violation).map(event => event.facilityLicense)
+        const violationIds = [...new Set(
+            plannedEvents.flatMap(event => event.violationTypes.map(type =>
+                JSON.stringify([event.facilityLicense, event.id, type])))
         )];
         const externalMissionIds = [...new Set(missionEvents.map(event => event.id))];
 
@@ -1240,11 +1240,11 @@ function calculateEmployeePerformanceRows(filters) {
             committeeNames: committees.map(item => item.committeeName).join("، "),
             completedFacilities: completedFacilityIds.length,
             reactiveVisits: reactiveVisitIds.length,
-            violations: violationFacilityIds.length,
+            violations: violationIds.length,
             externalMissions: externalMissionIds.length,
             completedFacilityIds,
             reactiveVisitIds,
-            violationFacilityIds,
+            violationIds,
             externalMissionIds,
             lastActivity,
             daysSinceLastActivity,
@@ -1310,7 +1310,7 @@ function updateEmployeePerformanceKpis(rows) {
         rows.flatMap(row => row.completedFacilityIds)
     ).size;
     document.getElementById("performanceViolationCount").textContent = new Set(
-        rows.flatMap(row => row.violationFacilityIds)
+        rows.flatMap(row => row.violationIds)
     ).size;
     document.getElementById("performanceMissionCount").textContent = new Set(
         rows.flatMap(row => row.externalMissionIds)

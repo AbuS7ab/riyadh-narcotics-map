@@ -177,6 +177,9 @@ function createDashboardPeriodRuntime() {
         }
     };
 
+    const helpers = {};
+    vm.runInNewContext(fs.readFileSync(path.join(root, "js/status.js"), "utf8"), helpers);
+    context.countedViolationTypes = helpers.countedViolationTypes;
     vm.runInNewContext(dashboard, context);
 
     return { context, elements };
@@ -191,7 +194,7 @@ const facilities = [
 ];
 
 
-test("the default dashboard keeps the existing cumulative calculations", () => {
+test("the cumulative dashboard counts both violations on the same facility across cycles", () => {
 
     const { context, elements } = createDashboardPeriodRuntime();
 
@@ -200,7 +203,7 @@ test("the default dashboard keeps the existing cumulative calculations", () => {
     assert.equal(elements.get("totalCount").textContent, 3);
     assert.equal(elements.get("visitedCount").textContent, 6);
     assert.equal(elements.get("partialCount").textContent, 1);
-    assert.equal(elements.get("violationCount").textContent, 1);
+    assert.equal(elements.get("violationCount").textContent, 2);
     assert.equal(elements.get("completionRate").textContent, "67%");
     assert.equal(elements.get("visitPlanBreakdown").textContent, "زيارات الخطة");
 

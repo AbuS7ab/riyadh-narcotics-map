@@ -30,6 +30,7 @@ function createRuntime() {
             notes: "مخالفة قديمة"
         }, {
             id: "current-violation",
+            violationTypes: ["بلدية", "مؤسسات"],
             date: "2026-07-20",
             result: "violation",
             violation: true,
@@ -68,8 +69,9 @@ function createRuntime() {
             XLSX: {
                 utils: {
                     book_new: () => ({}),
-                    json_to_sheet: rows => ({ "!ref": `A1:O${rows.length + 1}` }),
+                    json_to_sheet: rows => ({ rows, "!ref": `A1:P${rows.length + 1}` }),
                     book_append_sheet: (workbook, worksheet, name) => {
+                        if (name === "ملخص المخالفات") { workbook.summary = worksheet.rows; return; }
                         workbook.sheet = worksheet;
                         workbook.sheetName = name;
                     }
@@ -115,6 +117,8 @@ function createRuntime() {
         getCurrentLocalDateValue: () => "2026-08-02"
     });
 
+    vm.runInContext(fs.readFileSync(path.join(root, "js/status.js"), "utf8"), context);
+    context.getFacilityVisits = license => visits[String(license)] || [];
     vm.runInContext(source, context);
 
     return { context, writes };
@@ -122,7 +126,7 @@ function createRuntime() {
 }
 
 
-test("violation report exports one row per violating visit in the selected period", () => {
+test("violation report exports one row per violation type in the selected period", () => {
 
     const { context } = createRuntime();
     const rows = context.collectViolationReportRows(
@@ -130,13 +134,16 @@ test("violation report exports one row per violating visit in the selected perio
         context.activeFilters
     );
 
-    assert.equal(rows.length, 2);
+    assert.equal(rows.length, 3);
     assert.deepEqual(
         Array.from(rows, row => row["اسم المنشأة"]),
-        ["مستشفى الاختبار", "صيدلية الاختبار"]
+        ["مستشفى الاختبار", "مستشفى الاختبار", "صيدلية الاختبار"]
     );
     assert.equal(rows[0]["رقم المعاملة"], "REF-77");
     assert.equal(rows[0]["حالة الإجراء"], "أُحيلت للجنة المخالفات");
+    assert.equal(rows[0]["نوع المخالفة"], "مؤسسات");
+    assert.equal(rows[1]["نوع المخالفة"], "بلدية");
+    assert.equal(rows[2]["نوع المخالفة"], "غير مصنفة");
     assert.equal(rows[0]["تفاصيل المخالفة"], "عدم مطابقة السجل");
 
 });
@@ -150,7 +157,7 @@ test("violation report respects the selected action filter", () => {
         { ...context.activeFilters, violationAction: "referred" }
     );
 
-    assert.equal(rows.length, 1);
+    assert.equal(rows.length, 2);
     assert.equal(rows[0]["رقم الترخيص"], "100");
 
 });
@@ -167,8 +174,8 @@ test("violation workbook is right-to-left with filters and useful widths", () =>
 
     assert.equal(workbook.sheetName, "تقرير المخالفات");
     assert.equal(workbook.Workbook.Views[0].RTL, true);
-    assert.equal(workbook.sheet["!autofilter"].ref, "A1:O3");
-    assert.equal(workbook.sheet["!cols"].length, 15);
+    assert.equal(workbook.sheet["!autofilter"].ref, "A1:P4");
+    assert.equal(workbook.sheet["!cols"].length, 16);
 
 });
 
@@ -179,4 +186,15 @@ test("violation report control is wired into the management dashboard", () => {
     assert.match(html, /js\/violation-report-export\.js/);
     assert.match(filtersSource, /initializeViolationReportExport\(\)/);
 
+});
+
+test("four visits can record seven distinct violations across three types", () => {
+    const { context } = createRuntime();
+    context.getFacilityVisits = () => [
+        ["مؤسسات", "مزاولين", "نيابة", "مؤسسات"], ["مؤسسات", "مزاولين"], ["مؤسسات"], ["مؤسسات"]
+    ].map(violationTypes => ({ result: "violation", violation: true, violationTypes }));
+    const rows = context.collectViolationReportRows([{ license: "100" }], {});
+    assert.equal(rows.length, 7);
+    const { summary } = context.buildViolationReportWorkbook(rows);
+    assert.deepEqual(Array.from(summary, row => row["العدد"]), [4, 2, 1, 0, 0, 0, 7]);
 });

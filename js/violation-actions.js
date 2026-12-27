@@ -366,6 +366,8 @@ function getViolationActionStats(
         dateTo,
         visitPredicate
     );
+    const types = records.flatMap(({ visit }) => countedViolationTypes(visit));
+    const count = items => items.reduce((sum, { visit }) => sum + countedViolationTypes(visit).length, 0);
     const referred = records.filter(({ visit }) => {
 
         return getViolationActions(visit).some(action => action.type === "referred");
@@ -382,12 +384,14 @@ function getViolationActionStats(
 
     });
     return {
-        total: records.length,
-        underFollowUp: underFollowUp.length,
-        referred: referred.length,
-        corrected: corrected.length,
-        resolutionRate: records.length > 0
-            ? Math.round((corrected.length / records.length) * 100)
+        total: types.length,
+        byType: summarizeViolationTypes(types),
+        facilityCount: new Set(records.map(record => record.facilityLicense)).size,
+        underFollowUp: count(underFollowUp),
+        referred: count(referred),
+        corrected: count(corrected),
+        resolutionRate: types.length > 0
+            ? Math.round((count(corrected) / types.length) * 100)
             : 0
     };
 
@@ -963,7 +967,7 @@ function openBulkCorrectionDialog() {
             name, district, search: `${name} ${record.facilityLicense} ${district}`,
             date: String(record.visit.date || record.visit.visitDate || "").slice(0, 10),
             state: getViolationActionStateDisplay(record.visit).label,
-            details: String(record.visit.violationDetails || record.visit.notes || "")
+            details: [violationTypeLabel(record.visit), record.visit.violationDetails || record.visit.notes].filter(Boolean).join(" — ")
         };
     });
     bulkCorrectionSelected.clear();

@@ -235,6 +235,7 @@
                     <strong id="violationActionsResolutionRate">0%</strong>
                     <small>من إجمالي المخالفات</small>
                 </div>
+                <div id="violationTypeSummary" class="d-flex flex-wrap gap-3 align-items-center p-2" style="grid-column: 1 / -1" aria-label="المخالفات حسب النوع"></div>
                 <div class="violation-report-export">
                     <button id="openBulkCorrection" type="button" class="btn btn-success admin-only">تلافي جماعي للمخالفات</button>
                     <button id="exportViolationReport"
@@ -254,7 +255,7 @@
                 <div><span>المهام المكتملة</span><strong id="externalMissionsCompleted">0</strong></div>
                 <div><span>المهام قيد التنفيذ</span><strong id="externalMissionsInProgress">0</strong></div>
                 <div><span>المهام الملغاة</span><strong id="externalMissionsCancelled">0</strong></div>
-                <div><span>المهام المخالفة</span><strong id="externalMissionsViolating">0</strong></div>
+                <div><span>مخالفات المهام الخارجية</span><strong id="externalMissionsViolating">0</strong></div>
             </section>
 
             <section class="committee-overview management-read-only" aria-label="نظرة عامة على اللجان">
@@ -460,6 +461,7 @@
                             </select>
                         </div>
 
+                        <div id="externalViolationTypes" class="col-12" hidden></div>
                         <div class="col-md-4">
                             <label for="externalVisitDate" class="form-label small mb-1">تاريخ الزيارة</label>
                             <input id="externalVisitDate" class="form-control form-control-sm" type="date">
@@ -1052,7 +1054,7 @@
             <h5 id="bulkCorrectionTitle">تلافي جماعي للمخالفات</h5>
             <button id="closeBulkCorrection" type="button" class="btn btn-light">إغلاق</button>
         </div>
-        <p>تعرض القائمة المخالفات غير المتلافاة ضمن فلاتر الشاشة الحالية. كل سطر زيارة مخالفة مستقلة؛ حدد الزيارات التي ينطبق عليها نفس الإجراء.</p>
+        <p>تعرض القائمة المخالفات غير المتلافاة ضمن فلاتر الشاشة الحالية. كل سطر زيارة واحدة. يسري التلافي على جميع أنواع المخالفات المسجلة في الزيارة المحددة.</p>
         <label for="bulkCorrectionSearch">بحث باسم المنشأة أو الترخيص أو الحي</label>
         <input id="bulkCorrectionSearch" class="form-control" type="search">
         <button id="selectBulkCorrectionVisible" class="btn btn-outline-success my-2" type="button">تحديد النتائج الظاهرة</button>
@@ -1145,21 +1147,21 @@ href="https://unpkg.com/leaflet.markercluster@1.5.3/dist/MarkerCluster.Default.c
 
 <script src="https://cdn.jsdelivr.net/npm/jszip@3.10.1/dist/jszip.min.js"></script>
 
-<script src="js/config.js"></script>
+<script src="js/config.js?v=0.14.22"></script>
 
 <script src="js/cloud.js"></script>
 
 <script src="js/facility-activity.js"></script>
 
-<script src="js/users.js"></script>
+<script src="js/users.js?v=0.14.22"></script>
 
-<script src="js/employees.js"></script>
+<script src="js/employees.js?v=0.14.22"></script>
 
-<script src="js/status.js"></script>
+<script src="js/status.js?v=0.14.22"></script>
 
-<script src="js/violation-actions.js"></script>
+<script src="js/violation-actions.js?v=0.14.22"></script>
 
-<script src="js/violation-report-export.js"></script>
+<script src="js/violation-report-export.js?v=0.14.22"></script>
 
 <script src="js/sync-audit.js"></script>
 
@@ -1171,15 +1173,15 @@ href="https://unpkg.com/leaflet.markercluster@1.5.3/dist/MarkerCluster.Default.c
 
 <script src="https://cdn.jsdelivr.net/npm/flatpickr/dist/l10n/ar.js"></script>
 
-<script src="js/sidebar.js"></script>
+<script src="js/sidebar.js?v=0.14.22"></script>
 
-<script src="js/external-visits.js"></script>
+<script src="js/external-visits.js?v=0.14.22"></script>
 
 <script src="js/search.js"></script>
 
 <script src="js/markers.js"></script>
 
-<script src="js/dashboard.js"></script>
+<script src="js/dashboard.js?v=0.14.22"></script>
 
 <script src="js/districts.js"></script>
 

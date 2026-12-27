@@ -96,6 +96,8 @@ function collectViolationReportRows(
         ? getNormalizedVisitDate(filters.visitDateTo)
         : String(filters.visitDateTo || "");
     const actionFilter = String(filters.violationAction || "all");
+    const scope = typeof getSelectedDashboardCycleScope === "function"
+        ? getSelectedDashboardCycleScope() : null;
     const rows = [];
 
     (Array.isArray(facilities) ? facilities : []).forEach(facility => {
@@ -114,7 +116,7 @@ function collectViolationReportRows(
                     visit.visitStatus === "violation"
                 ));
 
-            if (!isViolation) return;
+            if (!isViolation || (scope && !dashboardVisitMatchesCycleScope(visit, scope))) return;
 
             const visitDate = getViolationReportVisitDate(visit);
 
@@ -129,7 +131,7 @@ function collectViolationReportRows(
 
             const action = getViolationReportActionDetails(visit);
 
-            rows.push({
+            const row = {
                 "م": 0,
                 "اسم المنشأة": String(facility.name || ""),
                 "رقم الترخيص": String(
@@ -144,6 +146,7 @@ function collectViolationReportRows(
                 "نوع الزيارة": getViolationReportVisitType(visit),
                 "سبب الزيارة": String(visit.visitReason || "الخطة الدورية"),
                 "اللجنة": getViolationReportCommitteeName(visit),
+                "نوع المخالفة": "",
                 "تفاصيل المخالفة": String(
                     visit.violationDetails ||
                     visit.notes ||
@@ -154,7 +157,12 @@ function collectViolationReportRows(
                 "الجهة المحال إليها": action.destination,
                 "تاريخ آخر إجراء": action.latestActionDate,
                 "ملاحظات الإجراء": action.latestActionNotes
-            });
+            };
+            for (const type of countedViolationTypes(visit)) {
+                const other = type === "أخرى" ? violationTypeFields(visit).violationTypeOther : "";
+                rows.push({ ...row, "نوع المخالفة": type,
+                    "تفاصيل المخالفة": [other, row["تفاصيل المخالفة"]].filter(Boolean).join(" — ") });
+            }
 
         });
 
@@ -198,6 +206,7 @@ function buildViolationReportWorkbook(rows) {
         { wch: 14 },
         { wch: 22 },
         { wch: 26 },
+        { wch: 36 },
         { wch: 45 },
         { wch: 24 },
         { wch: 22 },
@@ -206,7 +215,7 @@ function buildViolationReportWorkbook(rows) {
         { wch: 45 }
     ];
     worksheet["!autofilter"] = {
-        ref: worksheet["!ref"] || "A1:O1"
+        ref: worksheet["!ref"] || "A1:P1"
     };
     workbook.Workbook = {
         Views: [{ RTL: true }]
@@ -218,6 +227,13 @@ function buildViolationReportWorkbook(rows) {
         VIOLATION_REPORT_SHEET_NAME
     );
 
+    const counts = summarizeViolationTypes(rows.map(row => row["نوع المخالفة"]));
+    const summary = window.XLSX.utils.json_to_sheet([
+        ...Object.entries(counts).map(([type, count]) => ({ "نوع المخالفة": type, "العدد": count })),
+        { "نوع المخالفة": "الإجمالي", "العدد": rows.length }
+    ]);
+    summary["!cols"] = [{ wch: 26 }, { wch: 14 }];
+    window.XLSX.utils.book_append_sheet(workbook, summary, "ملخص المخالفات");
     return workbook;
 
 }

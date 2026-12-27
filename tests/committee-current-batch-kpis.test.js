@@ -69,6 +69,7 @@ async function createKpiRuntime(assignments, facilityStatuses = {}, history = {}
         localStorage: { currentUser: "admin" }
     });
 
+    runtime.loadScript("status");
     runtime.context.getFacilityStatus = license => (
         facilityStatuses[String(license)] || {
             visitStatus: "pending",
@@ -708,5 +709,16 @@ test("overlapping additions remain together after completion even if the first g
     assert.deepEqual({ ...context.getCommitteeCardKpis("committee4") }, {
         assignedCount: 3, completedCount: 3, remainingCount: 0,
         violatingFacilityCount: 1, completionRate: 100
+    });
+});
+
+test("one assigned visit with three violation types counts once for completion", async () => {
+    const { context } = await createKpiRuntime({
+        "100": createAssignment("100", { status: "completed", assignmentBatchId: "done" })
+    }, { "100": { visits: [{ id: "v", assignmentId: "assignment-100", committeeUsername: "committee4",
+        date: "2026-07-21", visitStatus: "visited", result: "violation", violation: true,
+        violationTypes: ["مؤسسات", "مزاولين", "بلدية"] }] } });
+    assert.deepEqual({ ...context.getCommitteeCardKpis("committee4") }, {
+        assignedCount: 1, completedCount: 1, remainingCount: 0, violatingFacilityCount: 3, completionRate: 100
     });
 });

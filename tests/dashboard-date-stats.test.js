@@ -73,6 +73,9 @@ function createDashboardRuntime(dateFrom = "", dateTo = "") {
         }
     };
 
+    const helpers = {};
+    vm.runInNewContext(fs.readFileSync(path.join(root, "js/status.js"), "utf8"), helpers);
+    context.countedViolationTypes = helpers.countedViolationTypes;
     vm.runInNewContext(dashboard, context);
 
     return { context, elements };

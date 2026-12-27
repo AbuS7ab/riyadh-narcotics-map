@@ -639,3 +639,15 @@ test("bulk correction controls retain only failed selections for retry", async (
     assert.match(element("bulkCorrectionCount").textContent, /المحددة: 0/);
     assert.equal(calls, 2);
 });
+
+test("type counts and follow-up count three violations for one facility and one visit", async () => {
+    const { context } = await createViolationRuntime();
+    const visit = context.getFacilityVisits("100")[0];
+    visit.violationTypes = ["مؤسسات", "مزاولين", "بلدية"];
+    const stats = context.getViolationActionStats();
+    assert.equal(stats.facilityCount, 1);
+    assert.equal(stats.total, 3);
+    assert.equal(stats.underFollowUp, 3);
+    assert.equal(stats.byType["بلدية"], 1);
+    assert.equal(stats.byType["غير مصنفة"], 0);
+});

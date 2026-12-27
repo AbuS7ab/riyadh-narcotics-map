@@ -765,6 +765,9 @@ function renderVisitHistory(visits, facilityLicense = "") {
                 ${visit.visitCycleNumber
                     ? `<div class="small"><strong>الدورة:</strong> ${escapeHtml(visit.visitCycleNumber)}</div>`
                     : ""}
+                ${violationTypeLabel(visit)
+                    ? `<div class="small mt-2"><strong>نوع المخالفة:</strong> ${escapeHtml(violationTypeLabel(visit))}</div>`
+                    : ""}
                 ${visit.incompleteReason
                     ? `<div class="small"><strong>سبب عدم الاكتمال:</strong> ${escapeHtml(visit.incompleteReason)}</div>`
                     : ""}
@@ -985,6 +988,7 @@ function showFacilityDetails(facility) {
                 <option value="incomplete">لم تكتمل</option>
             </select>
 
+            <div id="visitViolationTypes" hidden></div>
             <div id="incompleteReasonGroup" class="mb-3 d-none">
                 <label for="incompleteReason" class="form-label">سبب عدم اكتمال الزيارة</label>
                 <select id="incompleteReason" class="form-select">
@@ -1047,6 +1051,9 @@ function showFacilityDetails(facility) {
         visitDate.max = today;
 
     }
+
+    const typeGroup = document.getElementById("visitViolationTypes");
+    setupViolationTypes(visitResult, typeGroup);
 
     const toggleIncompleteReason = () => {
 
@@ -1173,6 +1180,13 @@ function showFacilityDetails(facility) {
         if (saveVisit.disabled) return;
 
         const result = visitResult.value;
+        const types = readViolationTypes(typeGroup, result);
+        const typeError = validateViolationTypes({ result, ...types });
+        if (typeError) {
+            visitSaveMessage.textContent = typeError;
+            visitSaveMessage.className = "small text-danger mb-2";
+            return;
+        }
 
         if (isFutureVisitDate(visitDate.value)) {
 
@@ -1319,6 +1333,7 @@ function showFacilityDetails(facility) {
                 incompleteReason: result === "incomplete" ? incompleteReason.value : "",
                 transactionNumber: visitTransactionNumber.value.trim(),
                 visitStatus,
+                ...types,
                 violation: result === "violation",
                 notes: visitNotes.value,
                 createdBy: currentUser.username

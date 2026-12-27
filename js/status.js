@@ -160,6 +160,7 @@ function createVisitRecord(visit) {
         visitCycleNumber: Number(visit.visitCycleNumber) || null,
         result,
         incompleteReason: visit.incompleteReason || "",
+        ...violationTypeFields(visit),
         transactionNumber: String(visit.transactionNumber || "").trim(),
         visitStatus,
         violation: result === "violation" || Boolean(visit.violation),
@@ -655,4 +656,83 @@ async function setNotes(license, notes) {
 
     });
 
+}
+
+const violationTypeOptions = ["مؤسسات", "مزاولين", "نيابة", "بلدية", "أخرى"];
+
+function violationTypeFields(visit) {
+    if (visit.result !== "violation" || !Array.isArray(visit.violationTypes)) return {};
+    const violationTypes = violationTypeOptions.filter(type => visit.violationTypes.includes(type));
+    if (!violationTypes.length) return {};
+    const other = String(visit.violationTypeOther || "").trim();
+    return violationTypes.includes("أخرى") && other
+        ? { violationTypes, violationTypeOther: other }
+        : { violationTypes };
+}
+
+// Called only for visits already identified as violations.
+function countedViolationTypes(visit) {
+    return violationTypeFields(visit).violationTypes || ["غير مصنفة"];
+}
+
+function summarizeViolationTypes(types) {
+    const counts = Object.fromEntries([...violationTypeOptions, "غير مصنفة"].map(type => [type, 0]));
+    for (const type of types) counts[type]++;
+    return counts;
+}
+
+function violationTypeLabel(visit) {
+    const fields = violationTypeFields(visit);
+    return fields.violationTypes?.map(type => type === "أخرى" && fields.violationTypeOther
+        ? "أخرى: " + fields.violationTypeOther : type).join("، ") || "";
+}
+
+function validateViolationTypes(visit) {
+    if (visit.result !== "violation") return "";
+    const fields = violationTypeFields(visit);
+    if (!fields.violationTypes) return "حدّد نوع المخالفة قبل الحفظ.";
+    if (fields.violationTypes.includes("أخرى") && !fields.violationTypeOther) {
+        return "اكتب نوع المخالفة في خانة أخرى.";
+    }
+    return "";
+}
+
+function setupViolationTypes(result, group, visit = {}) {
+    if (!result || !group) return;
+    group.innerHTML = `
+        <fieldset class="border rounded p-3 mb-2">
+            <legend class="float-none w-auto fs-6 px-1">نوع المخالفة</legend>
+            <p class="small text-muted mb-2">كل نوع تحدده يُحسب مخالفة مستقلة في الزيارة نفسها.</p>
+            <div class="d-flex flex-wrap gap-2">
+                ${violationTypeOptions.map(type => `
+                    <label class="border rounded px-2 py-2 d-flex gap-2 align-items-center">
+                        <input class="form-check-input m-0" type="checkbox" value="${type}">${type}
+                    </label>`).join("")}
+            </div>
+            <input type="text" class="form-control mt-2" maxlength="150"
+                   aria-label="نوع المخالفة الأخرى" placeholder="اكتب نوع المخالفة الأخرى">
+        </fieldset>`;
+    const other = group.querySelector('input[type="text"]');
+    const boxes = [...group.querySelectorAll('input[type="checkbox"]')];
+    const fields = violationTypeFields(visit);
+    boxes.forEach(box => { box.checked = Boolean(fields.violationTypes?.includes(box.value)); });
+    other.value = fields.violationTypeOther || "";
+    const update = () => {
+        group.hidden = result.value !== "violation";
+        if (group.hidden) boxes.forEach(box => { box.checked = false; });
+        other.hidden = !boxes.some(box => box.value === "أخرى" && box.checked);
+        if (other.hidden) other.value = "";
+    };
+    result.onchange = update;
+    group.onchange = update;
+    update();
+}
+
+function readViolationTypes(group, result) {
+    if (result !== "violation" || !group) return {};
+    return violationTypeFields({
+        result,
+        violationTypes: [...group.querySelectorAll("input:checked")].map(box => box.value),
+        violationTypeOther: group.querySelector('input[type="text"]').value
+    });
 }

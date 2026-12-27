@@ -1619,7 +1619,11 @@ function getCommitteeCardKpis(username) {
         assignedCount: rows.length,
         completedCount,
         remainingCount: rows.length - completedCount,
-        violatingFacilityCount: rows.filter(row => row.visits.some(visitIndicatesViolation)).length,
+        violatingFacilityCount: rows.reduce((sum, row) => {
+            const violations = row.visits.filter(visitIndicatesViolation).flatMap(visit =>
+                countedViolationTypes(visit).map(type => JSON.stringify([visit.id || visit.date, type])));
+            return sum + new Set(violations).size;
+        }, 0),
         completionRate: rows.length ? Math.round(completedCount / rows.length * 100) : 0
     };
 }

@@ -152,3 +152,27 @@ test("a future visit date is rejected before any cloud write", async () => {
     assert.equal(context.getFacilityStatus("100"), undefined);
 
 });
+
+test("multiple categories survive a later write without duplicating the visit or classifying old records", async () => {
+    const { context, supabase } = await createVisitRuntime();
+    await context.addVisit("100", createVisit("legacy", { result: "violation" }));
+    await context.addVisit("100", createVisit("new", {
+        result: "violation", violationTypes: ["بلدية", "مؤسسات", "بلدية", "أخرى"],
+        violationTypeOther: "  مخالفة إضافية  "
+    }));
+    await context.addVisit("100", createVisit("clean", { violationTypes: ["بلدية"] }));
+    const { visits } = supabase.rows.get("facilityStatus").value["100"];
+    assert.equal(visits.length, 3);
+    assert.equal(context.violationTypeLabel(visits.find(v => v.id === "new")),
+        "مؤسسات، بلدية، أخرى: مخالفة إضافية");
+    assert.ok(visits.filter(v => v.id !== "new").every(v => !v.violationTypes));
+});
+
+test("new violation form needs a classification and a description for other", async () => {
+    const { context } = await createVisitRuntime();
+    const check = context.validateViolationTypes;
+    assert.ok(check({ result: "violation", violationTypes: ["unknown"] }));
+    assert.ok(check({ result: "violation", violationTypes: ["أخرى"], violationTypeOther: "   " }));
+    assert.equal(check({ result: "violation", violationTypes: ["نيابة", "مزاولين"] }), "");
+    assert.equal(check({ result: "incomplete" }), "");
+});

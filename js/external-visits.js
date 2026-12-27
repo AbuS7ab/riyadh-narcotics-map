@@ -255,6 +255,8 @@ function collectExternalVisitFormData() {
         missionStatus: document.getElementById("externalMissionStatus").value,
         visitReason: document.getElementById("externalVisitReason").value,
         result: document.getElementById("externalVisitResult").value,
+        ...readViolationTypes(document.getElementById("externalViolationTypes"),
+            document.getElementById("externalVisitResult").value),
         visitDate: document.getElementById("externalVisitDate").value,
         latRaw,
         lngRaw,
@@ -289,6 +291,8 @@ function validateExternalVisit(data) {
     if (!externalMissionStatuses.includes(data.missionStatus)) return "حالة المهمة مطلوبة.";
     if (!data.visitReason) return "سبب المهمة مطلوب.";
     if (!data.result) return "نتيجة الزيارة مطلوبة.";
+    const typeError = validateViolationTypes(data);
+    if (typeError) return typeError;
 
     if ((data.latRaw || data.lngRaw) &&
         (!data.latRaw ||
@@ -335,8 +339,11 @@ function buildExternalVisitRecord(data) {
             ).employeeIds
             : [];
 
+    const previous = { ...existing };
+    delete previous.violationTypes;
+    delete previous.violationTypeOther;
     return {
-        ...(existing || {}),
+        ...previous,
         externalVisitId,
         id: externalVisitId,
         isExternal: true,
@@ -365,6 +372,7 @@ function buildExternalVisitRecord(data) {
         visitReason: data.visitReason,
         result: data.result,
         visitStatus,
+        ...violationTypeFields(data),
         violation: data.result === "violation",
         notes: data.notes,
         visitDate: data.visitDate || new Date().toISOString().slice(0, 10),
@@ -446,6 +454,8 @@ function resetExternalVisitForm() {
     if (!form || !panel) return;
 
     form.reset();
+    setupViolationTypes(document.getElementById("externalVisitResult"),
+        document.getElementById("externalViolationTypes"));
     document.getElementById("externalVisitId").value = "";
     if (date) date.value = new Date().toISOString().slice(0, 10);
     if (reason) reason.value = "توجيه إداري";
@@ -493,6 +503,8 @@ function showExternalVisitForm(externalVisitId = "") {
     document.getElementById("externalVisitReason").value =
         visit.visitReason || "الخطة الدورية";
     document.getElementById("externalVisitResult").value = visit.result || "no_violation";
+    setupViolationTypes(document.getElementById("externalVisitResult"),
+        document.getElementById("externalViolationTypes"), visit);
     document.getElementById("externalVisitDate").value =
         visit.visitDate || visit.date || new Date().toISOString().slice(0, 10);
     document.getElementById("externalFacilityLat").value =
@@ -659,6 +671,7 @@ function showExternalVisitDetails(externalVisitId) {
         <div class="external-mission-details-section">
             <h6>النتيجة</h6>
             <p><strong>المخالفة:</strong> ${getExternalVisitResultLabel(visit)}</p>
+            ${violationTypeLabel(visit) ? `<p><strong>نوع المخالفة:</strong> ${escapeHtml(violationTypeLabel(visit))}</p>` : ""}
             <p><strong>تفاصيل المخالفة:</strong> ${escapeHtml(visit.violationDetails || "-")}</p>
         </div>
 
@@ -866,11 +879,7 @@ function getExternalVisitStats() {
 
     return {
         total: visits.length,
-        violations: new Set(
-            visits
-                .filter(externalVisitIndicatesViolation)
-                .map(visit => getExternalMissionId(visit) || visit.missionNumber)
-        ).size,
+        violations: visits.filter(externalVisitIndicatesViolation).flatMap(countedViolationTypes).length,
         completed: visits.filter(visit => visit.missionStatus === "مكتملة").length,
         inProgress: visits.filter(visit => visit.missionStatus === "قيد التنفيذ").length,
         cancelled: visits.filter(visit => visit.missionStatus === "ملغاة").length
