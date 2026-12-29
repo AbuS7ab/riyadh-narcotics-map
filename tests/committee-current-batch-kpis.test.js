@@ -652,12 +652,24 @@ test("card keeps all 17 assignments reachable after a separate single assignment
         addEventListener(type, fn) { if (type === "click") click = fn; }
     };
     const container = { querySelectorAll: () => [card] };
-    context.document.getElementById = () => container;
+    const activeCards = {};
+    const inactiveCards = {};
+    const elements = { committeeCards: container, activeCommitteeCards: activeCards,
+        inactiveCommitteeCards: inactiveCards, activeCommitteeCount: {}, inactiveCommitteeCount: {} };
+    context.document.getElementById = id => elements[id];
+    const current = context.getCommitteeUsers()[0];
+    const inactive = { ...current, username: "archived", active: false };
+    context.getCommitteeUsers = () => [inactive, current];
     context.showCommitteeFacilityList = (_, rows) => { opened = rows; };
     context.renderCommitteeAssignmentCards();
-    assert.match(container.innerHTML, /المسندة<\/small><strong>17<\/strong>/);
-    assert.match(container.innerHTML, /المتبقي<\/small><strong>17<\/strong>/);
-    assert.doesNotMatch(container.innerHTML, /دفعات سابقة|إجمالي المتبقي|آخر دفعة/);
+    assert.match(activeCards.innerHTML, /المسندة<\/small><strong>17<\/strong>/);
+    assert.match(activeCards.innerHTML, /المتبقي<\/small><strong>17<\/strong>/);
+    assert.doesNotMatch(activeCards.innerHTML, /دفعات سابقة|إجمالي المتبقي|آخر دفعة/);
+    assert.equal(elements.activeCommitteeCount.textContent, 1);
+    assert.equal(elements.inactiveCommitteeCount.textContent, 1);
+    assert.match(inactiveCards.innerHTML, /data-committee-username="archived"/);
+    assert.doesNotMatch(activeCards.innerHTML, /data-committee-username="archived"/);
+    assert.doesNotMatch(inactiveCards.innerHTML, /data-committee-username="committee4"/);
     click();
     assert.deepEqual(Array.from(opened, row => row.license).sort(), Object.keys(assignments).sort());
     assert.equal(JSON.stringify(context.getCommitteeKpis("committee4")), before);

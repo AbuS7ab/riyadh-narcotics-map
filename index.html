@@ -19,7 +19,7 @@
 
 <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/flatpickr/dist/flatpickr.min.css">
 
-<link rel="stylesheet" href="css/style.css?v=0.14.24">
+<link rel="stylesheet" href="css/style.css?v=0.14.25">
 
 </head>
 
@@ -273,7 +273,16 @@
                     <span><i class="fa-solid fa-people-group"></i> اللجان</span>
                     <small>حالة الإسناد والإنجاز</small>
                 </div>
-                <div id="committeeCards" class="committee-cards"></div>
+                <div id="committeeCards">
+                    <details class="committee-group" open>
+                        <summary>اللجان النشطة <span id="activeCommitteeCount"></span></summary>
+                        <div class="committee-cards" id="activeCommitteeCards"></div>
+                    </details>
+                    <details class="committee-group">
+                        <summary>اللجان غير النشطة <span id="inactiveCommitteeCount"></span></summary>
+                        <div class="committee-cards" id="inactiveCommitteeCards"></div>
+                    </details>
+                </div>
             </section>
 
             <section class="filter-toolbar">
@@ -1159,13 +1168,13 @@ href="https://unpkg.com/leaflet.markercluster@1.5.3/dist/MarkerCluster.Default.c
 
 <script src="https://cdn.jsdelivr.net/npm/jszip@3.10.1/dist/jszip.min.js"></script>
 
-<script src="js/config.js?v=0.14.24"></script>
+<script src="js/config.js?v=0.14.25"></script>
 
 <script src="js/cloud.js"></script>
 
 <script src="js/facility-activity.js"></script>
 
-<script src="js/users.js?v=0.14.24"></script>
+<script src="js/users.js?v=0.14.25"></script>
 
 <script src="js/employees.js?v=0.14.24"></script>
 

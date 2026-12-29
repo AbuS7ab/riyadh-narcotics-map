@@ -378,6 +378,35 @@ body:not(.role-admin):not(.role-committee) .external-visit-action {
     font-weight: 400;
 }
 
+.committee-group + .committee-group { margin-top: 12px; }
+
+.committee-group > summary {
+    padding: 10px 14px;
+    border: 1px solid var(--line);
+    border-radius: 12px;
+    color: var(--primary-dark);
+    background: #fff;
+    font-size: 14px;
+    font-weight: 700;
+    cursor: pointer;
+}
+
+.committee-group > summary:hover { background: #f2faf6; }
+.committee-group > summary::marker { color: var(--primary); }
+.committee-group > summary span {
+    display: inline-block;
+    margin-inline-start: 6px;
+    min-width: 28px;
+    padding: 2px 8px;
+    text-align: center;
+    border-radius: 16px;
+    background: #e4f5ea;
+    color: var(--primary);
+}
+
+#inactiveCommitteeCount { color: #52616a; background: #edf1f3; }
+.committee-group > .committee-cards { margin-top: 10px; }
+
 .committee-cards {
     display: grid;
     grid-template-columns: repeat(4, minmax(210px, 1fr));

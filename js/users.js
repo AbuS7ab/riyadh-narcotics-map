@@ -2922,7 +2922,8 @@ function renderCommitteeAssignmentCards() {
 
     if (!container || (!isAdminUser() && !isViewerUser())) return;
 
-    container.innerHTML = getCommitteeUsers().map(committee => {
+    const committees = getCommitteeUsers();
+    const renderCard = committee => {
 
         const scope = typeof getSelectedDashboardCycleScope === "function" ? getSelectedDashboardCycleScope() : null;
         const kpis = getCommitteeCardKpis(committee.username, scope);
@@ -2974,7 +2975,15 @@ function renderCommitteeAssignmentCards() {
             </article>
         `;
 
-    }).join("");
+    };
+
+    for (const [group, active] of [["active", true], ["inactive", false]]) {
+        const members = committees.filter(committee => Boolean(committee.active) === active);
+        document.getElementById(group + "CommitteeCount").textContent = members.length;
+        document.getElementById(group + "CommitteeCards").innerHTML = members.length
+            ? members.map(renderCard).join("")
+            : '<p class="text-muted small mb-0">لا توجد لجان في هذه القائمة.</p>';
+    }
 
     container.querySelectorAll(".committee-card").forEach(card => {
 
