@@ -407,11 +407,11 @@ function showEmployeeMessage(text, className) {
 }
 
 
-function searchEmployees(query) {
+function searchEmployees(query, staff = getEmployees()) {
 
     const normalizedQuery = String(query || "").trim().toLowerCase();
 
-    return getEmployees().filter(employee => {
+    return staff.filter(employee => {
 
         return [employee.fullName, employee.employeeNumber, employee.jobTitle].some(value => {
 
@@ -769,10 +769,20 @@ function renderEmployeesPanel() {
 
     if (!body || !isAdminUser()) return;
 
-    const visibleEmployees = searchEmployees(search ? search.value : "");
+    const staff = getEmployees();
+    const summary = document.getElementById("employeeManagementSummary");
+    const formatNumber = new Intl.NumberFormat("ar-SA-u-nu-arab").format;
 
-    body.innerHTML = visibleEmployees.map(employee => `
+    if (summary) {
+        const active = staff.filter(employee => employee.isActive).length;
+        summary.textContent = `عدد الموظفين: ${formatNumber(staff.length)} · عدد النشطين: ${formatNumber(active)} · عدد غير النشطين: ${formatNumber(staff.length - active)}`;
+    }
+
+    const visibleEmployees = searchEmployees(search ? search.value : "", staff);
+
+    body.innerHTML = visibleEmployees.map((employee, index) => `
         <tr>
+            <td>${formatNumber(index + 1)}</td>
             <td><strong>${escapeHtml(employee.fullName)}</strong></td>
             <td>${escapeHtml(employee.employeeNumber || "-")}</td>
             <td>${escapeHtml(employee.jobTitle || "-")}</td>

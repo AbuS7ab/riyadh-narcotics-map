@@ -19,7 +19,7 @@
 
 <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/flatpickr/dist/flatpickr.min.css">
 
-<link rel="stylesheet" href="css/style.css?v=0.14.25">
+<link rel="stylesheet" href="css/style.css?v=0.14.26">
 
 </head>
 
@@ -917,7 +917,7 @@
                 <details id="employeesPanel" class="employee-disclosure employee-management-section admin-only">
                     <summary class="panel-header">
                         <span><i class="fa-solid fa-id-card"></i> إدارة الموظفين</span>
-                        <small>إدارة الموظفين وأعضاء اللجان</small>
+                        <small id="employeeManagementSummary" aria-live="polite"></small>
                     </summary>
                     <div class="users-panel-body">
                         <form id="employeeForm" class="row g-2 align-items-end mb-3">
@@ -952,7 +952,7 @@
 
                         <div class="table-responsive">
                             <table class="table align-middle users-table">
-                                <thead><tr><th>الموظف</th><th>الرقم الوظيفي</th><th>المسمى</th><th>الحالة</th><th>الإجراءات</th></tr></thead>
+                                <thead><tr><th scope="col" aria-label="الرقم التسلسلي">#</th><th>الموظف</th><th>الرقم الوظيفي</th><th>المسمى</th><th>الحالة</th><th>الإجراءات</th></tr></thead>
                                 <tbody id="employeesTableBody"></tbody>
                             </table>
                         </div>
@@ -1168,7 +1168,7 @@ href="https://unpkg.com/leaflet.markercluster@1.5.3/dist/MarkerCluster.Default.c
 
 <script src="https://cdn.jsdelivr.net/npm/jszip@3.10.1/dist/jszip.min.js"></script>
 
-<script src="js/config.js?v=0.14.25"></script>
+<script src="js/config.js?v=0.14.26"></script>
 
 <script src="js/cloud.js"></script>
 
@@ -1176,7 +1176,7 @@ href="https://unpkg.com/leaflet.markercluster@1.5.3/dist/MarkerCluster.Default.c
 
 <script src="js/users.js?v=0.14.25"></script>
 
-<script src="js/employees.js?v=0.14.24"></script>
+<script src="js/employees.js?v=0.14.26"></script>
 
 <script src="js/status.js?v=0.14.24"></script>
 
