@@ -19,7 +19,7 @@
 
 <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/flatpickr/dist/flatpickr.min.css">
 
-<link rel="stylesheet" href="css/style.css?v=0.14.26">
+<link rel="stylesheet" href="css/style.css?v=0.14.27">
 
 </head>
 
@@ -950,6 +950,12 @@
                             <input id="employeeSearch" class="form-control" placeholder="ابحث بالاسم أو الرقم الوظيفي أو المسمى">
                         </div>
 
+                        <div class="d-flex flex-wrap align-items-center gap-2 mb-3">
+                            <button type="button" class="btn btn-primary btn-sm" id="saveEmployeeStatuses" disabled>حفظ الحالات</button>
+                            <button type="button" class="btn btn-outline-secondary btn-sm" id="cancelEmployeeStatuses" disabled>إلغاء التغييرات</button>
+                            <small id="employeeStatusNotice" role="status">حدّد خانة نشط أو أزل التحديد ثم احفظ.</small>
+                        </div>
+
                         <div class="table-responsive">
                             <table class="table align-middle users-table">
                                 <thead><tr><th scope="col" aria-label="الرقم التسلسلي">#</th><th>الموظف</th><th>الرقم الوظيفي</th><th>المسمى</th><th>الحالة</th><th>الإجراءات</th></tr></thead>
@@ -1168,7 +1174,7 @@ href="https://unpkg.com/leaflet.markercluster@1.5.3/dist/MarkerCluster.Default.c
 
 <script src="https://cdn.jsdelivr.net/npm/jszip@3.10.1/dist/jszip.min.js"></script>
 
-<script src="js/config.js?v=0.14.26"></script>
+<script src="js/config.js?v=0.14.27"></script>
 
 <script src="js/cloud.js"></script>
 
@@ -1176,7 +1182,7 @@ href="https://unpkg.com/leaflet.markercluster@1.5.3/dist/MarkerCluster.Default.c
 
 <script src="js/users.js?v=0.14.25"></script>
 
-<script src="js/employees.js?v=0.14.26"></script>
+<script src="js/employees.js?v=0.14.27"></script>
 
 <script src="js/status.js?v=0.14.24"></script>
 

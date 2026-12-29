@@ -762,6 +762,90 @@ async function deleteEmployee(employeeId) {
 }
 
 
+const pendingEmployeeStatuses = new Map();
+let savingEmployeeStatuses = false;
+
+
+async function persistEmployeeStatuses(changes) {
+
+    if (!isAdminUser() || !changes.size) throw new Error("Invalid employee status request");
+
+    const next = { ...employees };
+    const updatedAt = new Date().toISOString();
+
+    for (const [id, active] of changes) {
+        const employee = getEmployeeById(id);
+        if (!employee || typeof active !== "boolean" || Boolean(employee.isActive) === active) {
+            throw new Error("Invalid or stale employee status");
+        }
+        next[id] = { ...employee, isActive: active, updatedAt };
+    }
+
+    await persistEmployees(next);
+
+}
+
+
+function updateEmployeeStatusControls(message = "") {
+
+    const save = document.getElementById("saveEmployeeStatuses");
+    const cancel = document.getElementById("cancelEmployeeStatuses");
+    const notice = document.getElementById("employeeStatusNotice");
+    const count = pendingEmployeeStatuses.size;
+    save.disabled = cancel.disabled = savingEmployeeStatuses || !count;
+    document.getElementById("employeeForm").inert = count > 0;
+    document.querySelectorAll("#employeesTableBody .employee-edit, #employeesTableBody .employee-delete")
+        .forEach(button => { button.inert = count > 0; });
+
+    const visible = document.querySelectorAll("#employeesTableBody .employee-status-toggle[data-changed]").length;
+    notice.textContent = message || (count
+        ? `تغييرات بانتظار الحفظ: ${count}` + (visible < count ? ` (منها ${count - visible} خارج نتائج البحث)` : "")
+        : "حدّد خانة نشط أو أزل التحديد ثم احفظ.");
+
+}
+
+
+async function saveEmployeeStatuses() {
+
+    if (!isAdminUser() || savingEmployeeStatuses || !pendingEmployeeStatuses.size) return;
+
+    const search = document.getElementById("employeeSearch");
+    savingEmployeeStatuses = true;
+    search.disabled = true;
+    document.getElementById("employeesTableBody").inert = true;
+    updateEmployeeStatusControls("جارٍ الحفظ…");
+
+    let failure = "";
+    try {
+        await persistEmployeeStatuses(pendingEmployeeStatuses);
+    } catch (error) {
+        failure = error?.code === "CLOUD_RECORD_CONFLICT"
+            ? "تغيّرت بيانات موظف. حدّث الصفحة وراجع الحالات قبل إعادة المحاولة."
+            : "تعذّر حفظ الحالات. راجع التغييرات وأعد المحاولة أو ألغها.";
+    } finally {
+        savingEmployeeStatuses = false;
+        search.disabled = false;
+        document.getElementById("employeesTableBody").inert = false;
+    }
+    if (failure) {
+        updateEmployeeStatusControls(failure);
+        return;
+    }
+
+    const editing = document.getElementById("employeeId").value;
+    if (pendingEmployeeStatuses.has(editing)) {
+        document.getElementById("employeeIsActive").checked = pendingEmployeeStatuses.get(editing);
+    }
+    pendingEmployeeStatuses.clear();
+    renderEmployeesPanel();
+    updateEmployeeStatusControls("تم حفظ حالات الموظفين.");
+    updateEmployeeDashboard();
+    renderUsersPanel();
+    refreshEmployeePerformanceDashboard();
+
+}
+
+
 function renderEmployeesPanel() {
 
     const body = document.getElementById("employeesTableBody");
@@ -786,7 +870,13 @@ function renderEmployeesPanel() {
             <td><strong>${escapeHtml(employee.fullName)}</strong></td>
             <td>${escapeHtml(employee.employeeNumber || "-")}</td>
             <td>${escapeHtml(employee.jobTitle || "-")}</td>
-            <td><span class="badge ${employee.isActive ? "text-bg-success" : "text-bg-secondary"}">${employee.isActive ? "نشط" : "غير نشط"}</span></td>
+            <td>
+                <label class="d-inline-flex align-items-center gap-2 text-nowrap">
+                    <input type="checkbox" class="form-check-input mt-0 employee-status-toggle"
+                           aria-label="نشط: ${escapeHtml(employee.fullName)}">
+                    <span class="badge"></span>
+                </label>
+            </td>
             <td>
                 <button type="button" class="btn btn-sm btn-outline-primary employee-details" data-id="${escapeHtml(employee.id)}">التفاصيل</button>
                 <button type="button" class="btn btn-sm btn-outline-secondary employee-edit" data-id="${escapeHtml(employee.id)}">تعديل</button>
@@ -795,6 +885,26 @@ function renderEmployeesPanel() {
             </td>
         </tr>
     `).join("");
+
+    body.querySelectorAll(".employee-status-toggle").forEach((input, index) => {
+        const employee = visibleEmployees[index];
+        const id = String(employee.id);
+        const badge = input.nextElementSibling;
+        const refresh = () => {
+            input.checked = pendingEmployeeStatuses.get(id) ?? Boolean(employee.isActive);
+            input.toggleAttribute("data-changed", pendingEmployeeStatuses.has(id));
+            badge.className = "badge " + (input.checked ? "text-bg-success" : "text-bg-secondary");
+            badge.textContent = (input.checked ? "نشط" : "غير نشط") + (pendingEmployeeStatuses.has(id) ? " *" : "");
+        };
+        refresh();
+        input.addEventListener("change", () => {
+            if (input.checked === Boolean(employee.isActive)) pendingEmployeeStatuses.delete(id);
+            else pendingEmployeeStatuses.set(id, input.checked);
+            refresh();
+            updateEmployeeStatusControls();
+        });
+    });
+    updateEmployeeStatusControls();
 
     body.querySelectorAll(".employee-details").forEach(button => {
 
@@ -883,6 +993,11 @@ function initializeEmployeesInterface() {
 
         }
 
+    });
+    document.getElementById("saveEmployeeStatuses").addEventListener("click", saveEmployeeStatuses);
+    document.getElementById("cancelEmployeeStatuses").addEventListener("click", () => {
+        pendingEmployeeStatuses.clear();
+        renderEmployeesPanel();
     });
     if (search) search.addEventListener("input", renderEmployeesPanel);
     if (cancel) cancel.addEventListener("click", resetEmployeeForm);

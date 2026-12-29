@@ -229,3 +229,47 @@ test("data import compensates an earlier write when a later collection fails", a
     assert.equal(supabase.writeCount("facilityAssignments"), 1);
 
 });
+
+
+test("employee status changes preserve other fields and allow retry after failure", async () => {
+    const staff = {
+        a: { id: "a", fullName: "أ", employeeNumber: "001", isActive: false },
+        b: { id: "b", fullName: "ب", isActive: true },
+        c: { id: "c", fullName: "ج", isActive: true }
+    };
+    const runtime = await createAdminRuntime({ employees: { value: staff } });
+    const { context, supabase } = runtime;
+    runtime.loadScript("employees");
+    await context.initializeEmployeesState();
+    const changes = new Map([["a", true], ["b", false]]);
+    supabase.failNextWrite("employees");
+    await assert.rejects(context.persistEmployeeStatuses(changes), /simulated cloud failure/);
+    assert.equal(context.getEmployeeById("a").isActive, false);
+    assert.equal(context.getEmployeeById("b").isActive, true);
+    await context.persistEmployeeStatuses(changes);
+    assert.equal(context.getEmployeeById("a").employeeNumber, "001");
+    assert.equal(context.getEmployeeById("a").isActive, true);
+    assert.equal(context.getEmployeeById("b").isActive, false);
+    assert.deepEqual({ ...context.getEmployeeById("c") }, staff.c);
+});
+
+
+test("a concurrent edit to a selected employee blocks the entire status change", async () => {
+    const staff = {
+        a: { id: "a", fullName: "أ", isActive: false },
+        b: { id: "b", fullName: "ب", isActive: true }
+    };
+    const runtime = await createAdminRuntime({ employees: { value: staff } });
+    const { context, supabase } = runtime;
+    runtime.loadScript("employees");
+    await context.initializeEmployeesState();
+    supabase.replaceRow("employees", {
+        key: "employees",
+        value: { ...staff, b: { ...staff.b, fullName: "ج" } },
+        updated_at: "2026-12-29T09:10:00.000Z"
+    });
+    await assert.rejects(context.persistEmployeeStatuses(new Map([["a", true], ["b", false]])),
+        error => error.code === "CLOUD_RECORD_CONFLICT");
+    assert.equal(context.getEmployeeById("a").isActive, false);
+    assert.equal(context.getEmployeeById("b").isActive, true);
+});
