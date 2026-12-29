@@ -140,3 +140,48 @@ test("employee performance defaults to the current year instead of an empty new 
     );
 
 });
+
+
+test("Excel exports all 27 matches from page two or only selected IDs across searches", () => {
+    const context = createRuntime();
+    const files = [];
+    context.isAdminUser = () => true;
+    context.window.XLSX = {
+        utils: {
+            book_new: () => [],
+            json_to_sheet: rows => rows,
+            book_append_sheet: (book, sheet) => book.push(sheet)
+        },
+        writeFile: book => files.push(book)
+    };
+    vm.runInContext(`
+        employeePerformancePage = 2;
+        employeePerformanceScope = Array.from({ length: 27 }, (_, i) => ({
+            id: String(i), fullName: "موظف", employeeNumber: "00" + i,
+            currentCommittees: [], daysSinceLastActivity: null
+        }));
+        employeePerformanceRows = employeePerformanceScope;
+    `, context);
+    context.exportEmployeePerformanceRows();
+    assert.equal(files.length, 1);
+    assert.equal(files[0].length, 1);
+    assert.equal(files[0][0].length, 27);
+    assert.equal(files[0][0][0]["#"], 1);
+    assert.equal(files[0][0][26]["#"], 27);
+    vm.runInContext('selectedPerformanceIds.add("11")', context);
+    context.exportEmployeePerformanceRows(true);
+    assert.equal(files[1][0].length, 1);
+    assert.equal(files[1][0][0]["الرقم الوظيفي"], "0011");
+    vm.runInContext(`
+        employeePerformanceRows = employeePerformanceScope.slice(26);
+        selectedPerformanceIds.add("26");
+    `, context);
+    context.exportEmployeePerformanceRows(true);
+    assert.deepEqual(Array.from(files[2][0], row => row["الرقم الوظيفي"]), ["0011", "0026"]);
+    context.exportEmployeePerformanceRows();
+    assert.equal(files[3][0].length, 1);
+    assert.equal(files[3][0][0]["الرقم الوظيفي"], "0026");
+    vm.runInContext('selectedPerformanceIds.clear()', context);
+    context.exportEmployeePerformanceRows(true);
+    assert.equal(files.length, 4);
+});

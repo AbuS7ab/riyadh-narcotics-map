@@ -1,7 +1,8 @@
 let employees = {};
 let employeePerformanceCache = null;
 let employeePerformanceRows = [];
-let employeePerformanceVisibleRows = [];
+let employeePerformanceScope = [];
+const selectedPerformanceIds = new Set();
 let employeePerformancePage = 1;
 let employeePerformanceSort = { key: "completedFacilities", direction: "desc" };
 const employeePerformancePageSize = 10;
@@ -1384,11 +1385,7 @@ function calculateEmployeePerformanceRows(filters) {
 
         if (filters.employeeStatus === "active" && !row.isActive) return false;
         if (filters.employeeStatus === "inactive" && row.isActive) return false;
-        if (filters.search && ![row.fullName, row.employeeNumber].some(value => {
-
-            return String(value || "").toLowerCase().includes(filters.search);
-
-        })) return false;
+        if (!matchesPerformanceSearch(row, filters.search)) return false;
         if (filters.committee !== "all" &&
             !row.currentCommittees.some(committee => committee.username === filters.committee) &&
             !row.hasSelectedCommitteeActivity) return false;
@@ -1445,6 +1442,26 @@ function updateEmployeePerformanceKpis(rows) {
 }
 
 
+function matchesPerformanceSearch(row, search) {
+    return !search || [row.fullName, row.employeeNumber].some(value =>
+        String(value || "").toLowerCase().includes(search)
+    );
+}
+
+
+function updatePerformanceExportControls() {
+    const count = selectedPerformanceIds.size;
+    const visible = employeePerformanceRows.filter(row => selectedPerformanceIds.has(String(row.id))).length;
+    document.getElementById("performanceExportCount").textContent = employeePerformanceRows.length;
+    document.getElementById("exportEmployeePerformance").disabled = !employeePerformanceRows.length;
+    document.getElementById("performanceSelectedCount").textContent = count;
+    document.getElementById("exportSelectedEmployees").disabled = !count;
+    document.getElementById("clearSelectedEmployees").disabled = !count;
+    document.getElementById("performanceHiddenCount").textContent = count > visible
+        ? `يشمل التحديد ${count - visible} خارج نتائج البحث` : "";
+}
+
+
 function renderEmployeePerformanceDashboard(resetPage = false) {
 
     const body = document.getElementById("employeePerformanceTableBody");
@@ -1452,21 +1469,32 @@ function renderEmployeePerformanceDashboard(resetPage = false) {
     if ((!isAdminUser() && !isViewerUser()) || !body) return;
     if (resetPage) employeePerformancePage = 1;
 
-    employeePerformanceRows = sortEmployeePerformanceRows(
-        calculateEmployeePerformanceRows(getEmployeePerformanceFilters())
+    const filters = getEmployeePerformanceFilters();
+    // A name search narrows the list without losing selections from earlier searches.
+    employeePerformanceScope = sortEmployeePerformanceRows(
+        calculateEmployeePerformanceRows({ ...filters, search: "" })
     );
+    const ids = new Set(employeePerformanceScope.map(row => String(row.id)));
+    for (const id of selectedPerformanceIds) {
+        if (!ids.has(id)) selectedPerformanceIds.delete(id);
+    }
+    employeePerformanceRows = employeePerformanceScope.filter(row => matchesPerformanceSearch(row, filters.search));
+    updatePerformanceExportControls();
 
     const totalPages = Math.max(1, Math.ceil(employeePerformanceRows.length / employeePerformancePageSize));
 
     employeePerformancePage = Math.min(employeePerformancePage, totalPages);
     const startIndex = (employeePerformancePage - 1) * employeePerformancePageSize;
 
-    employeePerformanceVisibleRows = employeePerformanceRows.slice(
+    const employeePerformanceVisibleRows = employeePerformanceRows.slice(
         startIndex,
         startIndex + employeePerformancePageSize
     );
     body.innerHTML = employeePerformanceVisibleRows.map((row, index) => `
         <tr data-employee-id="${escapeHtml(row.id)}">
+            <td class="performance-selection"><input type="checkbox" class="form-check-input mt-0"
+                aria-label="تحديد ${escapeHtml(row.fullName)} للتصدير"
+                ${selectedPerformanceIds.has(String(row.id)) ? "checked" : ""}></td>
             <td>${startIndex + index + 1}</td>
             <td>
                 <button type="button" class="employee-achievement-link" data-employee-id="${escapeHtml(row.id)}">
@@ -1485,6 +1513,13 @@ function renderEmployeePerformanceDashboard(resetPage = false) {
 
     body.querySelectorAll("tr").forEach(row => {
 
+        const selection = row.querySelector(".performance-selection");
+        selection.addEventListener("click", event => event.stopPropagation());
+        selection.querySelector("input").addEventListener("change", event => {
+            if (event.target.checked) selectedPerformanceIds.add(row.dataset.employeeId);
+            else selectedPerformanceIds.delete(row.dataset.employeeId);
+            updatePerformanceExportControls();
+        });
         row.addEventListener("click", () => showEmployeeDetails(row.dataset.employeeId));
         row.querySelector(".employee-achievement-link").addEventListener("click", event => {
 
@@ -1512,10 +1547,10 @@ function renderEmployeePerformanceDashboard(resetPage = false) {
 }
 
 
-function getEmployeePerformanceExportRows(rows = employeePerformanceVisibleRows) {
+function getEmployeePerformanceExportRows(rows = employeePerformanceRows) {
 
     return rows.map((row, index) => ({
-        "#": (employeePerformancePage - 1) * employeePerformancePageSize + index + 1,
+        "#": index + 1,
         "الموظف": row.fullName,
         "الرقم الوظيفي": row.employeeNumber,
         "اللجان الحالية": row.currentCommittees.map(item => item.committeeName).join("، "),
@@ -1531,7 +1566,7 @@ function getEmployeePerformanceExportRows(rows = employeePerformanceVisibleRows)
 }
 
 
-function exportVisibleEmployeePerformanceRows() {
+function exportEmployeePerformanceRows(selectedOnly = false) {
 
     if (!isAdminUser() && !isViewerUser()) return;
 
@@ -1542,7 +1577,11 @@ function exportVisibleEmployeePerformanceRows() {
 
     }
 
-    const exportRows = getEmployeePerformanceExportRows();
+    const rows = selectedOnly
+        ? employeePerformanceScope.filter(row => selectedPerformanceIds.has(String(row.id)))
+        : employeePerformanceRows;
+    if (!rows.length) return;
+    const exportRows = getEmployeePerformanceExportRows(rows);
     const workbook = window.XLSX.utils.book_new();
     const worksheet = window.XLSX.utils.json_to_sheet(exportRows);
 
@@ -1578,6 +1617,7 @@ function initializeEmployeePerformanceDashboard() {
         "performanceFacilityType"
     ].forEach(id => document.getElementById(id).addEventListener("change", () => {
 
+        selectedPerformanceIds.clear();
         document.getElementById("performanceCustomDates").classList.toggle(
             "d-none",
             document.getElementById("performancePeriod").value !== "custom"
@@ -1619,7 +1659,12 @@ function initializeEmployeePerformanceDashboard() {
         renderEmployeePerformanceDashboard();
 
     });
-    document.getElementById("exportEmployeePerformance").addEventListener("click", exportVisibleEmployeePerformanceRows);
+    document.getElementById("exportEmployeePerformance").addEventListener("click", () => exportEmployeePerformanceRows());
+    document.getElementById("exportSelectedEmployees").addEventListener("click", () => exportEmployeePerformanceRows(true));
+    document.getElementById("clearSelectedEmployees").addEventListener("click", () => {
+        selectedPerformanceIds.clear();
+        renderEmployeePerformanceDashboard();
+    });
     renderEmployeePerformanceDashboard();
 
 }
