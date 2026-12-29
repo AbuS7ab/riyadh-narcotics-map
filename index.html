@@ -19,7 +19,7 @@
 
 <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/flatpickr/dist/flatpickr.min.css">
 
-<link rel="stylesheet" href="css/style.css?v=0.14.27">
+<link rel="stylesheet" href="css/style.css?v=0.14.29">
 
 </head>
 
@@ -111,12 +111,15 @@
             <section id="dashboardPeriodControls"
                      class="dashboard-period-controls management-read-only"
                      aria-label="تحديد سنة ودورة الإحصائيات">
-                <div class="dashboard-period-heading">
-                    <span><i class="fa-solid fa-calendar-check"></i> نطاق الإحصائيات</span>
+                <details class="dashboard-period-heading">
+                    <summary title="تفاصيل نطاق الإحصائيات">
+                        <span><i class="fa-solid fa-calendar-check" aria-hidden="true"></i> نطاق الإحصائيات</span>
+                        <span class="period-info-icon" aria-hidden="true">ⓘ</span>
+                    </summary>
                     <small id="dashboardPeriodDescription">
                         تعرض البطاقات نفس الإحصائيات التراكمية الحالية دون تغيير.
                     </small>
-                </div>
+                </details>
                 <div class="dashboard-period-selectors">
                     <label for="dashboardYearSelect">
                         <span>السنة</span>
@@ -1181,7 +1184,7 @@ href="https://unpkg.com/leaflet.markercluster@1.5.3/dist/MarkerCluster.Default.c
 
 <script src="https://cdn.jsdelivr.net/npm/jszip@3.10.1/dist/jszip.min.js"></script>
 
-<script src="js/config.js?v=0.14.28"></script>
+<script src="js/config.js?v=0.14.29"></script>
 
 <script src="js/cloud.js"></script>
 

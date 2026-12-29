@@ -561,14 +561,32 @@ body:not(.role-admin):not(.role-committee) .external-visit-action {
     box-shadow: 0 7px 20px rgba(0, 61, 47, .05);
 }
 
-.dashboard-period-heading span,
-.dashboard-period-heading small {
-    display: block;
-}
-
-.dashboard-period-heading span {
+.dashboard-period-heading summary {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    min-height: 40px;
+    cursor: pointer;
+    list-style: none;
+    border-radius: 8px;
     color: var(--primary-dark);
     font-weight: 800;
+}
+
+.dashboard-period-heading summary::-webkit-details-marker { display: none; }
+.dashboard-period-heading summary:focus-visible { outline: 2px solid var(--primary); }
+.dashboard-period-heading .period-info-icon {
+    display: grid;
+    place-items: center;
+    width: 32px;
+    height: 32px;
+    border-radius: 50%;
+    color: var(--primary);
+    font: 22px/1 sans-serif;
+}
+.dashboard-period-heading summary:hover .period-info-icon,
+.dashboard-period-heading[open] .period-info-icon {
+    background: #def5e9;
 }
 
 .dashboard-period-heading span i {
@@ -577,9 +595,11 @@ body:not(.role-admin):not(.role-committee) .external-visit-action {
 }
 
 .dashboard-period-heading small {
-    margin-top: 3px;
-    color: var(--muted);
-    font-size: 11px;
+    display: block;
+    margin-top: 4px;
+    color: var(--primary-dark);
+    font-size: 13px;
+    line-height: 1.8;
 }
 
 .dashboard-period-selectors {
